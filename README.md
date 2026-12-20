@@ -22,51 +22,36 @@
 
 ## 업무 흐름 개요
 
-### 전체 흐름
-
 ```mermaid
-flowchart TB
+flowchart LR
     ERP[("ERP<br/>(가상)")]
-    O1["오더 수신·등록<br/>IF-01 · HMAC 서명"]
-    O2["탱크 배정·승인<br/>가용재고 예약<br/>BR-01~03 · BR-08"]
-    TR["탱크로리 출하<br/>계근·프리셋·송장"]
-    VS["선박 입출하<br/>작업 전·후 계측<br/>BR-19"]
-    PL["파이프라인 입고<br/>배치 실적 · IF-13"]
-    LG["재고 원장<br/>15°C 환산 · 추가 전용<br/>BR-15 · BR-17"]
-    CL["일마감<br/>장부–실물 대사<br/>손실·이득 배분 · BR-14"]
-    ST["월 정산<br/>보관료·작업료<br/>정산서 PDF · BR-20~22"]
-    OB[["Outbox<br/>재시도 · DeadLetter"]]
-    FD["현장 설비<br/>ATG · Bay 제어기 · 계근대"]
+    O["오더 접수·승인<br/>가용재고 예약"]
+    FD["현장 설비<br/>ATG · Bay · 계근대"]
 
-    ERP --> O1 --> O2
-    O2 --> TR & VS
-    TR & VS & PL --> LG
-    LG --> CL --> ST
-    FD -. Modbus TCP · TCP 전문 .-> TR
-    FD -. ATG 마감 계측 .-> CL
-    TR & VS & CL & ST --> OB
-    OB -->|"IF-02 실적 · IF-03 재고 · IF-04 정산"| ERP
+    subgraph WK["작업 실적"]
+        direction LR
+        TR["탱크로리 출하<br/>계근·프리셋·송장"]
+        VS["선박 입출하<br/>작업 전·후 계측"]
+        PL["파이프라인 입고"]
+    end
+
+    LG["재고 원장<br/>15°C 환산<br/>추가 전용"]
+
+    subgraph CS["마감 · 정산"]
+        direction TB
+        CL["일마감<br/>실물 대사·손실 배분"] --> ST["월 정산<br/>보관료·작업료"]
+    end
+
+    OB[["Outbox<br/>재시도·DeadLetter"]]
+    ERP2[("ERP<br/>(가상)")]
+
+    ERP -->|IF-01| O --> WK --> LG --> CS --> OB
+    FD -.-> WK
+    WK --> OB
+    OB -->|IF-02~04| ERP2
 ```
 
-### 탱크로리 출하 상세
-
-```mermaid
-flowchart TB
-    A["입문<br/>차량·기사·허용 화주<br/>BR-10 · BR-11"] --> B["공차 계근<br/>안정값만 채택<br/>BR-13"]
-    B --> C["Bay·프리셋<br/>오더 잔량·최대 적재<br/>BR-04"]
-    C --> D["적재<br/>Bay 제어기 · 배치 ID<br/>BR-17"]
-    D --> E["만차 계근"]
-    E --> F{"계근–미터 대조<br/>BR-05"}
-    F -- 허용치 이내 --> G["원장 전기<br/>+ Outbox 적재"]
-    F -- 초과 --> H["보류"]
-    H --> I["다른 사람 승인<br/>BR-16"]
-    I --> G
-    G --> J["송장 PDF"] --> K["출문"]
-    W[("Worker")] <-. Modbus TCP .-> D
-    S["계근 인디케이터"] -. TCP 스트림 .-> B & E
-```
-
-실선은 업무 순서, 점선은 현장 설비 연동이다. BR 번호는 [업무 규칙 카탈로그](docs/business-rules.md)의 규칙이며, 위반 시 처리와 검증 테스트가 함께 정리되어 있다.
+점선은 현장 설비 연동(Modbus TCP · TCP 전문)이다. IF 번호는 [인터페이스 정의서](docs/interface-spec.md), 단계별 업무 규칙은 [업무 규칙 카탈로그](docs/business-rules.md)에 정리되어 있다.
 
 ## 화면
 
