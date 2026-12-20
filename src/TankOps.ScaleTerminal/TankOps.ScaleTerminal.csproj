@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 계근실 데스크톱 단말(P4, FR-34). Windows 전용이지만 EnableWindowsTargeting 으로 Linux CI 에서도 빌드만은 한다. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <RootNamespace>TankOps.ScaleTerminal</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../TankOps.Domain/TankOps.Domain.csproj" />
+  </ItemGroup>
+</Project>

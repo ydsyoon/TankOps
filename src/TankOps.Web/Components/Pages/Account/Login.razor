@@ -1,0 +1,63 @@
+@page "/account/login"
+@attribute [ExcludeFromInteractiveRouting]
+@attribute [AllowAnonymous]
+@layout AccountLayout
+@using Microsoft.AspNetCore.Identity
+@using System.ComponentModel.DataAnnotations
+@using TankOps.Infrastructure.Identity
+@inject SignInManager<AppUser> SignInManager
+@inject NavigationManager Navigation
+
+<PageTitle>로그인 · TankOps</PageTitle>
+
+@if (_error is not null)
+{
+    <div class="account-error">@_error</div>
+}
+
+<EditForm Model="Input" FormName="login" OnValidSubmit="LoginAsync" method="post">
+    <DataAnnotationsValidator />
+    <label for="username">아이디</label>
+    <InputText id="username" @bind-Value="Input.UserName" autocomplete="username" autofocus />
+    <ValidationMessage For="() => Input.UserName" />
+    <label for="password">비밀번호</label>
+    <InputText id="password" type="password" @bind-Value="Input.Password" autocomplete="current-password" />
+    <ValidationMessage For="() => Input.Password" />
+    <button type="submit">로그인</button>
+</EditForm>
+
+<p class="account-hint">시연 계정: admin, op1(운영), wc1(계근), sv1(책임자), ac1(정산), ov1(화주 조회)<br />비밀번호는 실행 시 설정한 Seed:UserPassword 입니다.</p>
+
+@code {
+    private string? _error;
+
+    [SupplyParameterFromForm]
+    private LoginModel Input { get; set; } = default!;
+
+    [SupplyParameterFromQuery]
+    private string? ReturnUrl { get; set; }
+
+    protected override void OnInitialized() => Input ??= new();
+
+    private async Task LoginAsync()
+    {
+        var result = await SignInManager.PasswordSignInAsync(Input.UserName, Input.Password, isPersistent: false, lockoutOnFailure: true);
+        if (result.Succeeded)
+        {
+            var target = string.IsNullOrWhiteSpace(ReturnUrl) || !Uri.IsWellFormedUriString(ReturnUrl, UriKind.Relative) ? "/" : "/" + ReturnUrl.TrimStart('/');
+            Navigation.NavigateTo(target, forceLoad: true);
+            return;
+        }
+
+        _error = result.IsLockedOut ? "로그인 실패가 반복되어 10분간 잠겼습니다." : "아이디 또는 비밀번호가 올바르지 않습니다.";
+    }
+
+    private sealed class LoginModel
+    {
+        [Required(ErrorMessage = "아이디를 입력하세요.")]
+        public string UserName { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "비밀번호를 입력하세요.")]
+        public string Password { get; set; } = string.Empty;
+    }
+}

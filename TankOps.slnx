@@ -1,0 +1,24 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/TankOps.Domain/TankOps.Domain.csproj" />
+    <Project Path="src/TankOps.Application/TankOps.Application.csproj" />
+    <Project Path="src/TankOps.Infrastructure/TankOps.Infrastructure.csproj" />
+    <Project Path="src/TankOps.Web/TankOps.Web.csproj" />
+    <Project Path="src/TankOps.Worker/TankOps.Worker.csproj" />
+    <Project Path="src/TankOps.ServiceDefaults/TankOps.ServiceDefaults.csproj" />
+    <Project Path="src/TankOps.AppHost/TankOps.AppHost.csproj" />
+    <Project Path="src/TankOps.FieldSim/TankOps.FieldSim.csproj" />
+    <Project Path="src/TankOps.MockErp/TankOps.MockErp.csproj" />
+    <Project Path="src/TankOps.ScaleTerminal/TankOps.ScaleTerminal.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/TankOps.Domain.Tests/TankOps.Domain.Tests.csproj" />
+    <Project Path="tests/TankOps.Integration.Tests/TankOps.Integration.Tests.csproj" />
+    <Project Path="tests/TankOps.Architecture.Tests/TankOps.Architecture.Tests.csproj" />
+  </Folder>
+  <Folder Name="/docs/">
+    <File Path="README.md" />
+    <File Path="docs/DESIGN.md" />
+    <File Path="docs/versions.md" />
+  </Folder>
+</Solution>

@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>Mock ERP</title>
+<style>
+  body { font-family: "Malgun Gothic", system-ui, sans-serif; margin: 20px; color: #1d2733; }
+  table { border-collapse: collapse; font-size: 12px; width: 100%; }
+  th, td { border-bottom: 1px solid #dde3ea; padding: 4px 6px; text-align: left; vertical-align: top; }
+  th { background: #eef2f6; }
+  textarea { width: 100%; height: 170px; font-family: monospace; }
+  .bar { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
+  pre { white-space: pre-wrap; margin: 0; max-width: 680px; }
+</style>
+</head>
+<body>
+<h2>Mock ERP (가상)</h2>
+<div class="bar">장애 주입:
+  <button onclick="setMode('None')">정상</button>
+  <button onclick="setMode('Transient')">일시 장애(503)</button>
+  <button onclick="setMode('Permanent')">영구 오류(422)</button>
+  <button onclick="setMode('None', 0.3)">30% 무작위 503</button>
+  현재: <b id="mode"></b>
+</div>
+<h3>TankOps 로 오더 보내기 (IF-01, 서명 포함)</h3>
+<textarea id="order"></textarea>
+<div class="bar"><button onclick="push()">전송</button> <span id="pushResult"></span></div>
+<h3>수신한 실적 (IF-02~04)</h3>
+<table><thead><tr><th>시각</th><th>유형</th><th>Idempotency-Key</th><th>ERP 문서</th><th>중복 수신</th><th>본문</th></tr></thead><tbody id="rows"></tbody></table>
+<script>
+const today = new Date(); const fmt = d => d.toISOString().slice(0, 10);
+const until = new Date(today.getTime() + 7 * 86400000);
+document.getElementById('order').value = JSON.stringify({
+  erpOrderNo: 'SO-' + Date.now().toString().slice(-8), ownerCode: 'OWN-001', productCode: 'DSL', direction: 'Shipment', mode: 'Truck',
+  plannedQtyL15: 60000, validFrom: fmt(today), validTo: fmt(until), customsClearedQtyL15: null, remarks: 'Mock ERP 출하 지시'
+}, null, 2);
+function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+async function setMode(m, rate) { await fetch(`/api/failure-mode?modeName=${m}&rate=${rate ?? 0}`, { method: 'POST' }); load(); }
+async function push() {
+  const r = await fetch('/api/push-order', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: document.getElementById('order').value });
+  const j = await r.json(); document.getElementById('pushResult').textContent = `HTTP ${j.status ?? r.status} ${j.body ?? j.detail ?? ''}`;
+}
+async function load() {
+  const m = await (await fetch('/api/failure-mode')).json();
+  document.getElementById('mode').textContent = `${m.mode} / 무작위 ${Math.round(m.transientRate * 100)}%`;
+  const rows = await (await fetch('/api/received')).json();
+  document.getElementById('rows').innerHTML = rows.map(r => `<tr><td>${new Date(r.at).toLocaleTimeString()}</td><td>${esc(r.type)}</td><td>${esc(r.key)}</td>
+    <td>${esc(r.erpDocNo)}</td><td>${r.duplicates}</td><td><pre>${esc(JSON.stringify(JSON.parse(r.body), null, 1))}</pre></td></tr>`).join('');
+}
+load(); setInterval(load, 3000);
+</script>
+</body>
+</html>

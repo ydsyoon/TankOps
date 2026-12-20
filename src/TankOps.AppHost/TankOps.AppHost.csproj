@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Aspire 17: Aspire.AppHost.Sdk 는 폐지 예정(ASPIRE012) → 일반 SDK + 패키지 + AddDotnetProject 방식 -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <UserSecretsId>tankops-apphost-dev</UserSecretsId>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Aspire.Hosting.AppHost" />
+    <PackageReference Include="Aspire.Hosting.Dotnet" />
+    <PackageReference Include="Aspire.Hosting.SqlServer" />
+  </ItemGroup>
+</Project>

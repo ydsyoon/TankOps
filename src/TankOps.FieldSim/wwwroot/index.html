@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>TankOps FieldSim</title>
+<style>
+  body { font-family: "Malgun Gothic", system-ui, sans-serif; margin: 20px; color: #1d2733; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  table { border-collapse: collapse; margin: 8px 0 18px; font-size: 13px; }
+  th, td { border-bottom: 1px solid #dde3ea; padding: 4px 8px; text-align: right; }
+  th:first-child, td:first-child { text-align: left; }
+  th { background: #eef2f6; }
+  .bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0 14px; }
+  input { width: 90px; padding: 3px; }
+  button { padding: 3px 9px; cursor: pointer; }
+  .note { color: #5b6773; font-size: 12px; }
+  .err { color: #b3261e; font-weight: 600; }
+</style>
+</head>
+<body>
+<h1>TankOps FieldSim · 현장 시뮬레이터</h1>
+<div class="note">ATG(Modbus TCP Unit 1) · Bay 제어기(Modbus TCP Unit 1..n) · 계근 인디케이터(TCP 스트림). 가상 데이터. 초기값 출처: <span id="src"></span></div>
+
+<h3>계근대</h3>
+<div class="bar">
+  현재 목표 <b id="scale"></b> kg
+  <input id="kg" type="number" value="15020"> <button onclick="post('/api/scale?kg=' + val('kg'))">차량 올리기</button>
+  <button onclick="post('/api/scale?kg=0')">비우기</button>
+  | 만차: Bay <input id="bay" type="number" value="2" style="width:50px"> 공차 <input id="tare" type="number" value="15020">
+  <button onclick="post('/api/scale/loaded?bay=' + val('bay') + '&tareKg=' + val('tare'))">만차 차량 올리기</button>
+</div>
+
+<h3>Bay</h3>
+<table id="bays"><thead><tr><th>Unit</th><th>상태</th><th>진행 BatchId</th><th>탱크</th><th>프리셋 L15</th><th>적재 L15</th><th>GOV L</th><th>완료 BatchId</th><th>마지막 질량 kg</th><th></th></tr></thead><tbody></tbody></table>
+
+<h3>탱크(ATG)</h3>
+<table id="tanks"><thead><tr><th>No</th><th>코드</th><th>GSV L15</th><th>온도 ℃</th><th>액위 mm</th><th>수분 mm</th><th>카운터</th><th>장애 주입</th><th>펌핑/누유</th></tr></thead><tbody></tbody></table>
+<button onclick="post('/api/resync')">DB 장부로 다시 맞춤</button>
+
+<script>
+const states = ['대기', '적재 중', '완료', '비상정지', '오류'];
+const val = id => document.getElementById(id).value;
+async function post(url) { await fetch(url, { method: 'POST' }); await load(); }
+function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+async function load() {
+  const s = await (await fetch('/api/state')).json();
+  document.getElementById('src').textContent = s.source;
+  document.getElementById('scale').textContent = s.scaleKg.toLocaleString();
+  document.querySelector('#bays tbody').innerHTML = s.bays.map(b => `<tr><td>${b.unitId}</td><td>${states[b.state] ?? b.state}</td><td>${esc(b.activeBatchId)}</td><td>${b.tankNo || ''}</td>
+    <td>${b.presetGsvL.toLocaleString()}</td><td>${b.deliveredGsvL.toLocaleString()}</td><td>${b.govL.toLocaleString()}</td><td>${esc(b.completedBatchId)}</td><td>${b.lastMassKg.toLocaleString()}</td>
+    <td><button onclick="post('/api/bays/${b.unitId}/estop')">비상정지</button></td></tr>`).join('');
+  document.querySelector('#tanks tbody').innerHTML = s.tanks.map(t => `<tr><td>${t.no}</td><td>${esc(t.code)}</td><td>${Math.round(t.gsvL).toLocaleString()}</td><td>${t.temperatureC.toFixed(1)}</td>
+    <td>${t.levelMm.toLocaleString()}</td><td>${t.waterMm}</td><td class="${t.frozen ? 'err' : ''}">${t.counter}</td>
+    <td><button onclick="post('/api/tanks/${t.no}/freeze?on=${!t.frozen}')">${t.frozen ? '동결 해제' : '카운터 동결'}</button>
+        <button onclick="post('/api/tanks/${t.no}/sensor-error?on=${!t.sensorError}')" class="${t.sensorError ? 'err' : ''}">${t.sensorError ? '센서 복구' : '센서 오류'}</button></td>
+    <td><button onclick="post('/api/tanks/${t.no}/pump?l15=500000')">+500kL</button> <button onclick="post('/api/tanks/${t.no}/pump?l15=-500000')">−500kL</button>
+        <button onclick="post('/api/tanks/${t.no}/leak?pct=0.5')">누유 0.5%</button></td></tr>`).join('');
+}
+load(); setInterval(load, 2000);
+</script>
+</body>
+</html>

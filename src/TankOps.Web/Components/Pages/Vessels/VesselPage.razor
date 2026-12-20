@@ -1,0 +1,145 @@
+@page "/vessels"
+@attribute [Authorize(Roles = "Operator,Admin,Supervisor")]
+@inherits AppComponentBase
+@using TankOps.Application.Gauging
+@using TankOps.Application.Orders
+@using TankOps.Application.Vessels
+@using TankOps.Domain.Orders
+@using TankOps.Domain.Vessels
+@inject VesselService Vessels
+@inject OrderService Orders
+
+<PageTitle>선박 입출하 · TankOps</PageTitle>
+<MudText Typo="Typo.h5" Class="mb-1">선박 입출하</MudText>
+<MudText Typo="Typo.caption" Class="mb-3 d-block">입항 일정(선석 중복 불가) → 작업(오더·B/L 수량) → 탱크별 작업 전·후 계측(ATG 또는 수기) → 확정: 실측 = 후−전(입고) / 전−후(출하), 서류 대비 차이가 허용치(0.5%)를 넘으면 클레임 표시(BR-19).</MudText>
+
+<MudPaper Class="pa-3 mb-3" Outlined="true">
+    <MudStack Row="true" AlignItems="AlignItems.End" Wrap="Wrap.Wrap">
+        <MudTextField Label="선명" @bind-Value="_vessel" Style="max-width:200px" />
+        <MudTextField Label="선석" @bind-Value="_berth" Style="max-width:100px" />
+        <MudDatePicker Label="ETA" @bind-Date="_eta" DateFormat="yyyy-MM-dd" Style="max-width:150px" />
+        <MudNumericField T="int" Label="체류(시간)" @bind-Value="_hours" Style="max-width:110px" />
+        <MudButton Variant="Variant.Filled" Disabled="Busy" OnClick="ScheduleAsync">입항 등록</MudButton>
+    </MudStack>
+</MudPaper>
+
+@foreach (var call in _calls)
+{
+    <MudPaper Class="pa-3 mb-3" Outlined="true">
+        <MudStack Row="true" AlignItems="AlignItems.Center">
+            <MudText Typo="Typo.subtitle1"><b>@call.CallNo</b> @call.VesselName · 선석 @call.Berth · @call.Eta.ToOffset(TimeSpan.FromHours(9)).ToString("MM-dd HH:mm") ~ @call.Etd.ToOffset(TimeSpan.FromHours(9)).ToString("MM-dd HH:mm")</MudText>
+            <MudChip T="string" Size="Size.Small">@call.Status</MudChip>
+            <MudSpacer />
+            @if (call.Status == VesselCallStatus.Scheduled)
+            {
+                <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="@(() => Act(() => Vessels.BerthAsync(call.CallNo), "접안 처리했습니다."))">접안</MudButton>
+                <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error" OnClick="@(() => Act(() => Vessels.CancelAsync(call.CallNo), "취소했습니다."))">취소</MudButton>
+            }
+            @if (call.Status == VesselCallStatus.Berthed)
+            {
+                <MudSelect T="string" Label="선박 오더" @bind-Value="_orderFor[call.CallNo]" Dense="true" Margin="Margin.Dense" Style="min-width:260px" RelativeWidth="DropdownWidth.Adaptive">
+                    @foreach (var o in _orders)
+                    {
+                        <MudSelectItem Value="@o.OrderNo">@o.OrderNo · @o.Direction @o.OwnerCode @o.ProductCode @N0(o.PlannedQtyL15)</MudSelectItem>
+                    }
+                </MudSelect>
+                <MudNumericField T="decimal" Label="B/L 수량 L15" @bind-Value="_docQty[call.CallNo]" Margin="Margin.Dense" Style="max-width:150px" />
+                <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="@(() => OpenAsync(call.CallNo))">작업 열기</MudButton>
+                <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@(() => Act(() => Vessels.CompleteAsync(call.CallNo), "출항 처리했습니다."))">출항</MudButton>
+            }
+        </MudStack>
+        @foreach (var op in call.Operations)
+        {
+            <MudPaper Class="pa-2 mt-2" Elevation="0" Style="background:#f6f8fa">
+                <MudText Typo="Typo.body2">
+                    작업 #@op.Id · @op.OrderNo · @op.Direction · @op.OwnerCode @op.ProductCode · B/L @N0(op.DocumentQtyL15) L
+                    @if (op.Status == VesselOpStatus.Finalized)
+                    {
+                        <span> → 실측 <b>@N0(op.MeasuredL15 ?? 0) L</b> (차이 @op.DiffPct?.ToString("0.000")%)</span>
+                        @if (op.ClaimFlag)
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="Color.Error">클레임 대상</MudChip>
+                        }
+                    }
+                </MudText>
+                <MudTable Items="op.Tanks" Dense="true" Elevation="0">
+                    <HeaderContent><MudTh>탱크</MudTh><MudTh Class="num">작업 전 GSV</MudTh><MudTh Class="num">작업 후 GSV</MudTh><MudTh Class="num">차이</MudTh></HeaderContent>
+                    <RowTemplate>
+                        <MudTd>@context.TankCode</MudTd><MudTd Class="num">@N0(context.BeforeL15)</MudTd>
+                        <MudTd Class="num">@(context.AfterL15 is { } a ? N0(a) : "-")</MudTd>
+                        <MudTd Class="num">@(context.AfterL15 is { } a2 ? N0(a2 - context.BeforeL15) : "")</MudTd>
+                    </RowTemplate>
+                </MudTable>
+                @if (op.Status == VesselOpStatus.Open)
+                {
+                    <MudStack Row="true" AlignItems="AlignItems.End" Wrap="Wrap.Wrap">
+                        <MudTextField Label="탱크" @bind-Value="_gaugeTank" Margin="Margin.Dense" Style="max-width:100px" />
+                        <MudNumericField T="int?" Label="수기 액위 mm(비우면 ATG)" @bind-Value="_gaugeLevel" Margin="Margin.Dense" Style="max-width:190px" />
+                        <MudNumericField T="decimal" Label="온도 ℃" @bind-Value="_gaugeTemp" Margin="Margin.Dense" Style="max-width:100px" />
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="@(() => GaugeAsync(op.Id, false))">작업 전 계측</MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="@(() => GaugeAsync(op.Id, true))">작업 후 계측</MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" OnClick="@(() => Act(() => Vessels.FinalizeAsync(op.Id), "확정하고 원장에 전기했습니다."))">확정</MudButton>
+                    </MudStack>
+                }
+            </MudPaper>
+        }
+    </MudPaper>
+}
+
+@code {
+    private IReadOnlyList<VesselCallDto> _calls = [];
+    private IReadOnlyList<OrderDto> _orders = [];
+    private string? _vessel = "가상 탱커 1호";
+    private string? _berth = "B1";
+    private DateTime? _eta = DateTime.Today;
+    private int _hours = 36;
+    private readonly Dictionary<string, string?> _orderFor = new();
+    private readonly Dictionary<string, decimal> _docQty = new();
+    private string? _gaugeTank;
+    private int? _gaugeLevel;
+    private decimal _gaugeTemp = 20m;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _calls = await Vessels.ListAsync();
+        _orders = (await Orders.SearchAsync(new OrderFilter()))
+            .Where(o => o.Mode == TransportMode.Vessel && o.Status is OrderStatus.Approved or OrderStatus.InProgress).ToList();
+        foreach (var c in _calls)
+        {
+            _orderFor.TryAdd(c.CallNo, null);
+            _docQty.TryAdd(c.CallNo, 0);
+        }
+    }
+
+    private async Task Act(Func<Task> action, string message)
+    {
+        if (await RunAsync(action, message))
+        {
+            await LoadAsync();
+        }
+    }
+
+    private Task ScheduleAsync()
+    {
+        var eta = new DateTimeOffset((_eta ?? DateTime.Today).Date.AddHours(8), TimeSpan.FromHours(9));
+        return Act(async () => Snackbar.Add($"{await Vessels.ScheduleAsync(new ScheduleCallCommand(_vessel ?? "", _berth ?? "", eta, eta.AddHours(_hours)))} 등록", Severity.Success), "입항 일정을 등록했습니다.");
+    }
+
+    private Task OpenAsync(string callNo) =>
+        _orderFor.GetValueOrDefault(callNo) is { } orderNo
+            ? Act(() => Vessels.OpenOperationAsync(callNo, orderNo, _docQty.GetValueOrDefault(callNo)), "작업을 열었습니다.")
+            : Task.CompletedTask;
+
+    private Task GaugeAsync(long operationId, bool after)
+    {
+        if (string.IsNullOrWhiteSpace(_gaugeTank))
+        {
+            return Task.CompletedTask;
+        }
+
+        var manual = _gaugeLevel is { } level ? new ManualGaugeCommand(_gaugeTank, level, 0, _gaugeTemp, null, after ? Domain.Gauging.GaugePurpose.VesselAfter : Domain.Gauging.GaugePurpose.VesselBefore, null, null) : null;
+        return Act(() => Vessels.RecordGaugeAsync(operationId, _gaugeTank, after, manual), after ? "작업 후 계측을 기록했습니다." : "작업 전 계측을 기록했습니다.");
+    }
+}

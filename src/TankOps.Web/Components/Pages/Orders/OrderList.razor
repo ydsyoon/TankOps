@@ -1,0 +1,306 @@
+@page "/orders"
+@attribute [Authorize]
+@inherits AppComponentBase
+@using TankOps.Application.Inventory
+@using TankOps.Application.MasterData
+@using TankOps.Application.Orders
+@using TankOps.Domain.Orders
+@inject OrderService Orders
+@inject InventoryService Inventory
+@inject MasterDataService MasterData
+
+<PageTitle>오더 · TankOps</PageTitle>
+
+<div class="d-flex align-center mb-3">
+    <MudText Typo="Typo.h5">입출고 오더</MudText>
+    <MudSpacer />
+    <AuthorizeView Roles="@($"{Roles.Operator},{Roles.Admin}")">
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="() => _showCreate = !_showCreate">새 오더</MudButton>
+    </AuthorizeView>
+</div>
+
+@if (_showCreate)
+{
+    <MudPaper Class="pa-4 mb-4" Outlined="true">
+        <MudText Typo="Typo.subtitle1" Class="mb-2">오더 등록 (FR-10)</MudText>
+        <MudGrid Spacing="2">
+            <MudItem xs="12" sm="6" md="3">
+                <MudSelect T="string" Label="화주" @bind-Value="_new.OwnerCode" Dense="true" RelativeWidth="DropdownWidth.Adaptive">
+                    @foreach (var o in _owners) { <MudSelectItem Value="@o.Code">@o.Code @o.Name</MudSelectItem> }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="6" md="3">
+                <MudSelect T="string" Label="제품" @bind-Value="_new.ProductCode" Dense="true" RelativeWidth="DropdownWidth.Adaptive">
+                    @foreach (var p in _products) { <MudSelectItem Value="@p.Code">@p.Code @p.Name@(p.IsBonded ? " (보세)" : "")</MudSelectItem> }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="6" sm="2" md="1">
+                <MudSelect T="OrderDirection" Label="구분" @bind-Value="_new.Direction" Dense="true">
+                    <MudSelectItem Value="OrderDirection.Receipt">입고</MudSelectItem>
+                    <MudSelectItem Value="OrderDirection.Shipment">출고</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="6" sm="2" md="1">
+                <MudSelect T="TransportMode" Label="운송" @bind-Value="_new.Mode" Dense="true">
+                    <MudSelectItem Value="TransportMode.Truck">탱크로리</MudSelectItem>
+                    <MudSelectItem Value="TransportMode.Vessel">선박</MudSelectItem>
+                    <MudSelectItem Value="TransportMode.Pipeline">파이프라인</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="4" md="2"><MudNumericField T="decimal" Label="계획 수량 (L@15°C)" @bind-Value="_new.Qty" Min="0" Format="N0" /></MudItem>
+            <MudItem xs="6" sm="4" md="2"><MudDatePicker Label="유효 시작" @bind-Date="_new.From" DateFormat="yyyy-MM-dd" /></MudItem>
+            <MudItem xs="6" sm="4" md="2"><MudDatePicker Label="유효 종료" @bind-Date="_new.To" DateFormat="yyyy-MM-dd" /></MudItem>
+            <MudItem xs="12" sm="4" md="2"><MudNumericField T="decimal?" Label="통관 수량(보세만)" @bind-Value="_new.Customs" Min="0" Format="N0" /></MudItem>
+            <MudItem xs="12" sm="8" md="6"><MudTextField Label="비고" @bind-Value="_new.Remarks" /></MudItem>
+            <MudItem xs="12" md="4" Class="d-flex align-end">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="Busy" OnClick="CreateAsync">등록</MudButton>
+            </MudItem>
+        </MudGrid>
+    </MudPaper>
+}
+
+<MudPaper Class="pa-2 mb-2 d-flex gap-2 align-center" Elevation="0">
+    <MudSelect T="OrderStatus?" Label="상태" @bind-Value="_filterStatus" Dense="true" Clearable="true" Style="max-width:180px">
+        @foreach (var s in Enum.GetValues<OrderStatus>()) { <MudSelectItem T="OrderStatus?" Value="s">@StatusText(s)</MudSelectItem> }
+    </MudSelect>
+    <MudTextField Label="화주 코드" @bind-Value="_filterOwner" Margin="Margin.Dense" Style="max-width:180px" />
+    <MudButton Variant="Variant.Outlined" OnClick="LoadAsync" StartIcon="@Icons.Material.Filled.Search">조회</MudButton>
+    <MudButton Variant="Variant.Text" Href="/api/v1/reports/orders.xlsx" Target="_blank" StartIcon="@Icons.Material.Filled.Download">Excel</MudButton>
+</MudPaper>
+
+<MudTable Items="_orders" Dense="true" Hover="true" Elevation="1" T="OrderDto" OnRowClick="args => SelectAsync(args.Item!)" RowClassFunc="RowClass">
+    <HeaderContent>
+        <MudTh>오더번호</MudTh><MudTh>상태</MudTh><MudTh>구분</MudTh><MudTh>화주</MudTh><MudTh>제품</MudTh>
+        <MudTh Class="num">계획</MudTh><MudTh Class="num">실적</MudTh><MudTh Class="num">예약 잔량</MudTh><MudTh>유효기간</MudTh><MudTh>탱크</MudTh>
+    </HeaderContent>
+    <RowTemplate>
+        <MudTd>@context.OrderNo</MudTd>
+        <MudTd><MudChip T="string" Size="Size.Small" Color="StatusColor(context.Status)">@StatusText(context.Status)</MudChip></MudTd>
+        <MudTd>@(context.Direction == OrderDirection.Receipt ? "입고" : "출고") · @ModeText(context.Mode)</MudTd>
+        <MudTd>@context.OwnerCode</MudTd><MudTd>@context.ProductCode</MudTd>
+        <MudTd Class="num">@N0(context.PlannedQtyL15)</MudTd><MudTd Class="num">@N0(context.CompletedQtyL15)</MudTd><MudTd Class="num">@N0(context.ReservedRemainingL15)</MudTd>
+        <MudTd>@context.ValidFrom.ToString("MM-dd") ~ @context.ValidTo.ToString("MM-dd")</MudTd>
+        <MudTd>@string.Join(", ", context.Allocations.Select(a => a.TankCode))</MudTd>
+    </RowTemplate>
+    <NoRecordsContent><MudText>오더가 없습니다.</MudText></NoRecordsContent>
+</MudTable>
+
+@if (_selected is { } o)
+{
+    <MudPaper Class="pa-4 mt-4" Outlined="true">
+        <div class="d-flex align-center">
+            <MudText Typo="Typo.h6">@o.OrderNo</MudText>
+            <MudChip T="string" Class="ml-2" Size="Size.Small" Color="StatusColor(o.Status)">@StatusText(o.Status)</MudChip>
+            <MudSpacer />
+            <MudText Typo="Typo.body2">@o.OwnerName · @o.ProductCode · @(o.Direction == OrderDirection.Receipt ? "입고" : "출고") @ModeText(o.Mode) @(o.ErpOrderNo is null ? "" : $"· ERP {o.ErpOrderNo}")</MudText>
+        </div>
+        @if (o.StatusReason is not null) { <MudAlert Severity="Severity.Info" Dense="true" Class="mt-2">사유: @o.StatusReason</MudAlert> }
+
+        <AuthorizeView Roles="@($"{Roles.Operator},{Roles.Admin}")">
+            <MudStack Row="true" Class="mt-3" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center">
+                @if (o.Status == OrderStatus.Draft)
+                {
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="Busy" OnClick="@(() => Act(() => Orders.SubmitAsync(o.OrderNo), "제출했습니다."))">제출</MudButton>
+                }
+                @if (o.Status == OrderStatus.Submitted)
+                {
+                    <MudButton Variant="Variant.Filled" Color="Color.Success" Disabled="Busy" OnClick="@(() => Act(() => Orders.ApproveAsync(o.OrderNo), o.Direction == OrderDirection.Shipment ? "승인하고 재고를 예약했습니다." : "승인했습니다."))">승인</MudButton>
+                }
+                @if (o.Status is OrderStatus.Approved or OrderStatus.InProgress)
+                {
+                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="Busy" OnClick="@(() => Act(() => Orders.CompleteAsync(o.OrderNo), "완료 처리하고 남은 예약을 해제했습니다."))">완료</MudButton>
+                }
+                <MudTextField Label="반려·취소 사유" @bind-Value="_reason" Margin="Margin.Dense" Style="max-width:260px" />
+                @if (o.Status == OrderStatus.Submitted)
+                {
+                    <MudButton Variant="Variant.Outlined" Color="Color.Warning" Disabled="Busy" OnClick="@(() => Act(() => Orders.RejectAsync(o.OrderNo, _reason ?? string.Empty), "반려했습니다."))">반려</MudButton>
+                }
+                @if (o.Status is OrderStatus.Draft or OrderStatus.Submitted or OrderStatus.Approved)
+                {
+                    <MudButton Variant="Variant.Outlined" Color="Color.Error" Disabled="Busy" OnClick="@(() => Act(() => Orders.CancelAsync(o.OrderNo, _reason ?? string.Empty), "취소하고 예약을 해제했습니다."))">취소</MudButton>
+                }
+            </MudStack>
+
+            @if (o.Status is OrderStatus.Draft or OrderStatus.Submitted or OrderStatus.Approved)
+            {
+                <MudText Typo="Typo.subtitle2" Class="mt-4">탱크 배정 (BR-02 혼유 금지 · BR-03 안전 상한)</MudText>
+                <MudStack Row="true" AlignItems="AlignItems.End">
+                    <MudSelect T="string" Label="탱크" @bind-Value="_allocTank" Dense="true" Style="min-width:260px" RelativeWidth="DropdownWidth.Adaptive">
+                        @foreach (var t in _tanks) { <MudSelectItem Value="@t.Code">@t.Code (@(t.ProductCode ?? "빈 탱크"), 재고 @N0(t.StockL15))</MudSelectItem> }
+                    </MudSelect>
+                    <MudNumericField T="decimal" Label="배정 수량" @bind-Value="_allocQty" Format="N0" Style="max-width:180px" />
+                    <MudButton Variant="Variant.Outlined" Disabled="Busy" OnClick="@(() => Act(() => Orders.AllocateTankAsync(o.OrderNo, _allocTank ?? string.Empty, _allocQty), "탱크를 배정했습니다."))">배정</MudButton>
+                </MudStack>
+            }
+        </AuthorizeView>
+
+        <MudText Typo="Typo.subtitle2" Class="mt-4">배정 탱크</MudText>
+        @if (o.Allocations.Count == 0) { <MudText Typo="Typo.body2">배정된 탱크가 없습니다.</MudText> }
+        @foreach (var a in o.Allocations) { <MudChip T="string" Size="Size.Small">@a.TankCode · @N0(a.AllocatedQtyL15) L</MudChip> }
+
+        @if (o.Status is OrderStatus.Approved or OrderStatus.InProgress && o.Allocations.Count > 0)
+        {
+            <AuthorizeView Roles="@($"{Roles.Operator},{Roles.WeighClerk}")">
+                <MudText Typo="Typo.subtitle2" Class="mt-4">작업 실적 확정 (P1: 수기 입력 · P2부터 계근·배치 자동)</MudText>
+                <MudStack Row="true" AlignItems="AlignItems.End" Wrap="Wrap.Wrap">
+                    <MudSelect T="string" Label="탱크" @bind-Value="_workTank" Dense="true" Style="max-width:160px">
+                        @foreach (var a in o.Allocations) { <MudSelectItem Value="@a.TankCode">@a.TankCode</MudSelectItem> }
+                    </MudSelect>
+                    <MudNumericField T="decimal" Label="수량 (L@15°C)" @bind-Value="_workQty" Format="N0" Style="max-width:170px" />
+                    <MudNumericField T="decimal" Label="질량 (kg, 공기중)" @bind-Value="_workMass" Format="N0" Style="max-width:170px" />
+                    <MudTextField Label="출처 참조(출하표·선박 작업번호)" @bind-Value="_workRef" Margin="Margin.Dense" Style="max-width:240px" />
+                    <MudButton Variant="Variant.Filled" Color="Color.Secondary" Disabled="Busy" OnClick="() => ConfirmWorkAsync(o)">확정</MudButton>
+                </MudStack>
+                <MudText Typo="Typo.caption">같은 출처 참조로 다시 확정하면 중복 전기되지 않습니다(BR-17).</MudText>
+            </AuthorizeView>
+        }
+    </MudPaper>
+}
+
+@code {
+    private IReadOnlyList<OrderDto> _orders = [];
+    private IReadOnlyList<OwnerDto> _owners = [];
+    private IReadOnlyList<ProductDto> _products = [];
+    private IReadOnlyList<TankDto> _tanks = [];
+    private OrderDto? _selected;
+    private bool _showCreate;
+    private OrderStatus? _filterStatus;
+    private string? _filterOwner;
+    private string? _reason;
+    private string? _allocTank;
+    private decimal _allocQty;
+    private string? _workTank;
+    private decimal _workQty;
+    private decimal _workMass;
+    private string? _workRef;
+    private readonly NewOrder _new = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        _owners = await MasterData.GetOwnersAsync();
+        _products = await MasterData.GetProductsAsync();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _orders = await Orders.SearchAsync(new OrderFilter(_filterStatus, _filterOwner));
+        _tanks = await MasterData.GetTanksAsync();
+        if (_selected is not null)
+        {
+            _selected = _orders.FirstOrDefault(o => o.OrderNo == _selected.OrderNo);
+            if (_selected is not null && (_workTank is null || _selected.Allocations.All(a => a.TankCode != _workTank)))
+            {
+                _workTank = _selected.Allocations.FirstOrDefault()?.TankCode;
+            }
+        }
+    }
+
+    private Task SelectAsync(OrderDto order)
+    {
+        _selected = order;
+        _allocQty = order.PlannedQtyL15 - order.Allocations.Sum(a => a.AllocatedQtyL15);
+        _workTank = order.Allocations.FirstOrDefault()?.TankCode;
+        _workQty = order.PlannedQtyL15 - order.CompletedQtyL15;
+        _workRef = null;
+        _reason = null;
+        return Task.CompletedTask;
+    }
+
+    private async Task Act(Func<Task> action, string message)
+    {
+        if (await RunAsync(action, message))
+        {
+            await LoadAsync();
+        }
+    }
+
+    private async Task CreateAsync()
+    {
+        string? created = null;
+        var ok = await RunAsync(async () =>
+        {
+            if (_new.From is null || _new.To is null)
+            {
+                throw new TankOps.Domain.Common.DomainException("VALIDATION", "유효기간을 입력하세요.");
+            }
+
+            created = await Orders.CreateAsync(new CreateOrderCommand(
+                _new.OwnerCode ?? string.Empty, _new.ProductCode ?? string.Empty, _new.Direction, _new.Mode, _new.Qty,
+                DateOnly.FromDateTime(_new.From.Value), DateOnly.FromDateTime(_new.To.Value), _new.Customs, null, _new.Remarks));
+        });
+
+        if (ok)
+        {
+            Snackbar.Add($"오더 {created}을(를) 등록했습니다(Draft).", Severity.Success);
+            _showCreate = false;
+            await LoadAsync();
+        }
+    }
+
+    private async Task ConfirmWorkAsync(OrderDto o)
+    {
+        var cmd = new ConfirmWorkCommand(o.OrderNo, _workTank ?? string.Empty, _workQty, _workMass, _workRef ?? string.Empty);
+        PostingResult? result = null;
+        var ok = await RunAsync(async () =>
+        {
+            result = o.Direction == OrderDirection.Receipt
+                ? await Inventory.ConfirmReceiptAsync(cmd)
+                : await Inventory.ConfirmShipmentAsync(cmd);
+        });
+
+        if (ok && result is not null)
+        {
+            Snackbar.Add(
+                result.AlreadyPosted ? $"이미 전기된 실적입니다(원장 #{result.EntryId}). 중복 전기하지 않았습니다." : $"실적을 확정하고 원장 #{result.EntryId}에 전기했습니다.",
+                result.AlreadyPosted ? Severity.Info : Severity.Success);
+            await LoadAsync();
+        }
+    }
+
+    private string RowClass(OrderDto o, int _) => o.OrderNo == _selected?.OrderNo ? "mud-theme-primary-lighten" : string.Empty;
+
+    private static string StatusText(OrderStatus s) => s switch
+    {
+        OrderStatus.Draft => "작성",
+        OrderStatus.Submitted => "제출",
+        OrderStatus.Approved => "승인",
+        OrderStatus.InProgress => "작업 중",
+        OrderStatus.OnHold => "보류",
+        OrderStatus.Completed => "완료",
+        OrderStatus.Settled => "정산",
+        OrderStatus.Rejected => "반려",
+        OrderStatus.Cancelled => "취소",
+        _ => s.ToString(),
+    };
+
+    private static Color StatusColor(OrderStatus s) => s switch
+    {
+        OrderStatus.Submitted => Color.Warning,
+        OrderStatus.Approved => Color.Info,
+        OrderStatus.InProgress => Color.Primary,
+        OrderStatus.Completed or OrderStatus.Settled => Color.Success,
+        OrderStatus.Rejected or OrderStatus.Cancelled => Color.Error,
+        _ => Color.Default,
+    };
+
+    private static string ModeText(TransportMode m) => m switch
+    {
+        TransportMode.Truck => "탱크로리",
+        TransportMode.Vessel => "선박",
+        _ => "파이프라인",
+    };
+
+    private sealed class NewOrder
+    {
+        public string? OwnerCode { get; set; }
+        public string? ProductCode { get; set; }
+        public OrderDirection Direction { get; set; } = OrderDirection.Shipment;
+        public TransportMode Mode { get; set; } = TransportMode.Truck;
+        public decimal Qty { get; set; } = 30_000;
+        public DateTime? From { get; set; } = DateTime.Today;
+        public DateTime? To { get; set; } = DateTime.Today.AddDays(6);
+        public decimal? Customs { get; set; }
+        public string? Remarks { get; set; }
+    }
+}

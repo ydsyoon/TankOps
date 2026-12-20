@@ -1,0 +1,116 @@
+@page "/settlements"
+@attribute [Authorize(Roles = "Accountant,Admin,OwnerViewer")]
+@inherits AppComponentBase
+@using TankOps.Application.MasterData
+@using TankOps.Application.Settlements
+@using TankOps.Domain.Settlements
+@inject SettlementService Settlements
+@inject MasterDataService Master
+
+<PageTitle>정산 · TankOps</PageTitle>
+<MudText Typo="Typo.h5" Class="mb-1">월 정산</MudText>
+<MudText Typo="Typo.caption" Class="mb-3 d-block">보관료 = Σ(일별 마감 잔액 kL × 월 단가 ÷ 월 일수), 최소 보관료 미달분 별도 라인(BR-20) · 작업료 = 처리량 kL × 운송수단 단가 · 금액·부가세 원 미만 절사(BR-21) · 확정 후 수정 불가, 재계산은 정정 정산서(BR-22).</MudText>
+
+<AuthorizeView Roles="Accountant,Admin" Context="auth">
+    <MudPaper Class="pa-3 mb-3" Outlined="true">
+        <MudStack Row="true" AlignItems="AlignItems.End" Wrap="Wrap.Wrap">
+            <MudSelect T="string" Label="화주" @bind-Value="_owner" Style="min-width:200px">
+                @foreach (var o in _owners)
+                {
+                    <MudSelectItem Value="@o.Code">@o.Code @o.Name</MudSelectItem>
+                }
+            </MudSelect>
+            <MudNumericField T="int" Label="연" @bind-Value="_year" Style="max-width:100px" />
+            <MudNumericField T="int" Label="월" @bind-Value="_month" Min="1" Max="12" Style="max-width:80px" />
+            <MudButton Variant="Variant.Filled" Disabled="Busy" OnClick="CalculateAsync">계산(초안/정정)</MudButton>
+            <MudButton Variant="Variant.Outlined" Disabled="Busy" OnClick="CrossCheckAsync">SP 교차 검증</MudButton>
+        </MudStack>
+        @if (_checks.Count > 0)
+        {
+            <MudTable Items="_checks" Dense="true" Elevation="0" Class="mt-2">
+                <HeaderContent><MudTh>유형</MudTh><MudTh Class="num">C# 계산</MudTh><MudTh Class="num">저장 프로시저</MudTh><MudTh>일치</MudTh></HeaderContent>
+                <RowTemplate><MudTd>@context.FeeType</MudTd><MudTd Class="num">@N0(context.CSharpAmount)</MudTd><MudTd Class="num">@N0(context.SpAmount)</MudTd><MudTd>@(context.Match ? "✔" : "✘")</MudTd></RowTemplate>
+            </MudTable>
+        }
+    </MudPaper>
+</AuthorizeView>
+
+<MudTable Items="_list" Dense="true" Hover="true" Elevation="1">
+    <HeaderContent><MudTh>정산번호</MudTh><MudTh>화주</MudTh><MudTh>대상월</MudTh><MudTh>상태</MudTh><MudTh>원정산</MudTh><MudTh Class="num">공급가</MudTh><MudTh Class="num">부가세</MudTh><MudTh Class="num">합계</MudTh><MudTh></MudTh></HeaderContent>
+    <RowTemplate>
+        <MudTd>@context.SettlementNo</MudTd><MudTd>@context.OwnerCode</MudTd><MudTd>@context.YearMonth</MudTd>
+        <MudTd><MudChip T="string" Size="Size.Small" Color="@(context.Status == SettlementStatus.Draft ? Color.Default : Color.Success)">@context.Status</MudChip></MudTd>
+        <MudTd>@context.CorrectsSettlementNo</MudTd>
+        <MudTd Class="num">@N0(context.Supply)</MudTd><MudTd Class="num">@N0(context.Vat)</MudTd><MudTd Class="num"><b>@N0(context.Total)</b></MudTd>
+        <MudTd>
+            <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@(() => _selected = _selected == context ? null : context)">라인</MudButton>
+            <MudButton Size="Size.Small" Variant="Variant.Text" Href="@($"/api/v1/settlements/{context.SettlementNo}/pdf")" Target="_blank">PDF</MudButton>
+            @if (context.Status == SettlementStatus.Draft)
+            {
+                <AuthorizeView Roles="Accountant,Admin" Context="auth">
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" Disabled="Busy" OnClick="@(() => ConfirmAsync(context.SettlementNo))">확정</MudButton>
+                </AuthorizeView>
+            }
+        </MudTd>
+    </RowTemplate>
+    <NoRecordsContent><MudText>정산서가 없습니다.</MudText></NoRecordsContent>
+</MudTable>
+@if (_selected is { } s)
+{
+    <MudTable Items="s.Lines" Dense="true" Elevation="0" Class="mt-2">
+        <HeaderContent><MudTh>No</MudTh><MudTh>유형</MudTh><MudTh>내용</MudTh><MudTh Class="num">기준량</MudTh><MudTh Class="num">단가</MudTh><MudTh Class="num">금액</MudTh></HeaderContent>
+        <RowTemplate>
+            <MudTd>@context.LineNo</MudTd><MudTd>@context.FeeType</MudTd><MudTd>@context.Description</MudTd>
+            <MudTd Class="num">@context.BaseQty.ToString("N3")</MudTd><MudTd Class="num">@context.UnitPrice.ToString("N2")</MudTd>
+            <MudTd Class="num" Style="@(context.Amount < 0 ? "color:#b3261e" : "")">@N0(context.Amount)</MudTd>
+        </RowTemplate>
+    </MudTable>
+}
+
+@code {
+    private IReadOnlyList<OwnerDto> _owners = [];
+    private IReadOnlyList<SettlementDto> _list = [];
+    private IReadOnlyList<SettlementCheck> _checks = [];
+    private SettlementDto? _selected;
+    private string? _owner;
+    private int _year = DateTime.Today.AddMonths(-1).Year;
+    private int _month = DateTime.Today.AddMonths(-1).Month;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _owners = await Master.GetOwnersAsync();
+        _owner = _owners.FirstOrDefault()?.Code;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync() => _list = await Settlements.ListAsync(null);
+
+    private async Task CalculateAsync()
+    {
+        if (_owner is null)
+        {
+            return;
+        }
+
+        if (await RunAsync(async () => Snackbar.Add($"{await Settlements.CalculateAsync(_owner, _year, _month)} 계산 완료", Severity.Success)))
+        {
+            await LoadAsync();
+        }
+    }
+
+    private async Task CrossCheckAsync()
+    {
+        if (_owner is not null)
+        {
+            await RunAsync(async () => _checks = await Settlements.CrossCheckAsync(_owner, _year, _month));
+        }
+    }
+
+    private async Task ConfirmAsync(string no)
+    {
+        if (await RunAsync(() => Settlements.ConfirmAsync(no), "확정했습니다. ERP 송신 대기열에 등록했습니다."))
+        {
+            await LoadAsync();
+        }
+    }
+}

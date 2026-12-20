@@ -1,0 +1,96 @@
+# 시연용 단일 호스트 배포 (설계서 §8.2).
+# 사용법:  pwsh scripts/init-env.ps1  →  docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
+# 비밀값은 deploy/.env 에서만 읽고 기본값을 두지 않는다(없으면 compose 가 즉시 실패).
+name: tankops
+
+services:
+  sql:
+    image: mcr.microsoft.com/mssql/server:2025-CU11-ubuntu-24.04
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: ${SQL_SA_PASSWORD:?deploy/.env 에 SQL_SA_PASSWORD 가 필요합니다}
+    volumes:
+      - sql-data:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      args: { APP: Web }
+    image: tankops-web:local
+    depends_on:
+      sql: { condition: service_healthy }
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__tankops: "Server=sql,1433;Database=TankOps;User ID=sa;Password=${SQL_SA_PASSWORD};TrustServerCertificate=True;Encrypt=True"
+      Database__MigrateOnStartup: "true"
+      Seed__Enabled: "${SEED_ENABLED:-true}"
+      Seed__UserPassword: ${SEED_USER_PASSWORD:?deploy/.env 에 SEED_USER_PASSWORD 가 필요합니다}
+      Integration__ErpInbound__ApiKey: ${ERP_API_KEY:?deploy/.env 에 ERP_API_KEY 가 필요합니다}
+      Integration__ErpInbound__HmacSecret: ${ERP_INBOUND_HMAC:?deploy/.env 에 ERP_INBOUND_HMAC 가 필요합니다}
+    ports:
+      - "8080:8080"
+    healthcheck:
+      # aspnet 런타임 이미지에는 curl/wget 이 없어 bash 의 /dev/tcp 로 포트 개방만 확인
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+  worker:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      args: { APP: Worker }
+    image: tankops-worker:local
+    depends_on:
+      web: { condition: service_started }
+      fieldsim: { condition: service_started }
+    environment:
+      DOTNET_ENVIRONMENT: Production
+      ConnectionStrings__tankops: "Server=sql,1433;Database=TankOps;User ID=sa;Password=${SQL_SA_PASSWORD};TrustServerCertificate=True;Encrypt=True"
+      Field__Enabled: "true"
+      Field__Host: fieldsim
+      Integration__ErpOutbound__BaseUrl: http://mockerp:8080/
+      Integration__ErpOutbound__HmacSecret: ${ERP_OUTBOUND_HMAC:?deploy/.env 에 ERP_OUTBOUND_HMAC 가 필요합니다}
+
+  # 현장 시뮬레이터(가상 ATG·Bay·계근대). 조작 화면 http://localhost:8081
+  fieldsim:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      args: { APP: FieldSim }
+    image: tankops-fieldsim:local
+    depends_on:
+      web: { condition: service_healthy }
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__tankops: "Server=sql,1433;Database=TankOps;User ID=sa;Password=${SQL_SA_PASSWORD};TrustServerCertificate=True;Encrypt=True"
+    ports:
+      - "8081:8080"
+
+  # 가상 ERP(실적 수신·오더 발신·장애 주입). 화면 http://localhost:8082
+  mockerp:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      args: { APP: MockErp }
+    image: tankops-mockerp:local
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      MockErp__InboundHmacSecret: ${ERP_OUTBOUND_HMAC}
+      MockErp__TankOpsBaseUrl: http://web:8080/
+      MockErp__TankOpsApiKey: ${ERP_API_KEY}
+      MockErp__TankOpsHmacSecret: ${ERP_INBOUND_HMAC}
+    ports:
+      - "8082:8080"
+
+volumes:
+  sql-data:

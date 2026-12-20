@@ -1,0 +1,39 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = crlf
+insert_final_newline = true
+indent_style = space
+indent_size = 4
+trim_trailing_whitespace = true
+
+[*.{json,yml,yaml,props,csproj,slnx,xml}]
+indent_size = 2
+
+[*.cs]
+csharp_style_namespace_declarations = file_scoped:warning
+csharp_using_directive_placement = outside_namespace
+dotnet_sort_system_directives_first = true
+csharp_prefer_braces = when_multiline:suggestion
+dotnet_style_readonly_field = true:warning
+
+# 메시지·예외 문구는 한국어 고정(현지화 리소스 미사용)
+dotnet_diagnostic.CA1303.severity = none
+# 로깅 성능 규칙은 LoggerMessage 소스 생성기로 대응하되 강제하지 않음
+dotnet_diagnostic.CA1848.severity = suggestion
+dotnet_diagnostic.CA1873.severity = suggestion
+# 도메인 예외 생성자 패턴 강제 안 함
+dotnet_diagnostic.CA1032.severity = none
+
+[tests/**.cs]
+# 테스트 이름은 BR ID + 한국어 설명 + 밑줄 형식
+dotnet_diagnostic.CA1707.severity = none
+dotnet_diagnostic.CA1515.severity = none
+dotnet_diagnostic.CA2007.severity = none
+dotnet_diagnostic.CA1861.severity = none
+dotnet_diagnostic.CA1816.severity = none
+dotnet_diagnostic.xUnit1051.severity = suggestion
+
+[src/**/Migrations/*.cs]
+generated_code = true

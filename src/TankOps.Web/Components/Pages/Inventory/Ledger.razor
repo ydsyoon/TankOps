@@ -1,0 +1,105 @@
+@page "/ledger"
+@attribute [Authorize]
+@inherits AppComponentBase
+@using TankOps.Application.Inventory
+@using TankOps.Domain.Inventory
+@inject InventoryService Inventory
+
+<PageTitle>재고 원장 · TankOps</PageTitle>
+<MudText Typo="Typo.h5" Class="mb-1">재고 원장</MudText>
+<MudText Typo="Typo.caption" Class="mb-3 d-block">원장은 추가만 가능합니다. 정정은 운영 책임자가 승인한 역분개로만 처리합니다(BR-07, BR-16).</MudText>
+
+<MudPaper Class="pa-2 mb-2 d-flex gap-2 align-center" Elevation="0">
+    <MudDatePicker Label="시작" @bind-Date="_from" DateFormat="yyyy-MM-dd" Style="max-width:160px" />
+    <MudDatePicker Label="종료" @bind-Date="_to" DateFormat="yyyy-MM-dd" Style="max-width:160px" />
+    <MudTextField Label="화주 코드" @bind-Value="_owner" Style="max-width:160px" />
+    <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Search" OnClick="LoadAsync">조회</MudButton>
+</MudPaper>
+
+<MudTable Items="_lines" Dense="true" Hover="true" Elevation="1">
+    <HeaderContent>
+        <MudTh>#</MudTh><MudTh>운영일자</MudTh><MudTh>유형</MudTh><MudTh>화주</MudTh><MudTh>탱크</MudTh><MudTh>제품</MudTh>
+        <MudTh Class="num">수량 (L@15°C)</MudTh><MudTh Class="num">질량 (kg)</MudTh><MudTh>참조</MudTh><MudTh>전기/승인</MudTh><MudTh></MudTh>
+    </HeaderContent>
+    <RowTemplate>
+        <MudTd>@context.EntryId</MudTd>
+        <MudTd>@context.BusinessDate.ToString("yyyy-MM-dd")</MudTd>
+        <MudTd>@TypeText(context.TxnType)@(context.ReversalOfEntryId is { } r ? $" (#{r})" : "")</MudTd>
+        <MudTd>@context.OwnerCode</MudTd><MudTd>@context.TankCode</MudTd><MudTd>@context.ProductCode</MudTd>
+        <MudTd Class="num" Style="@(context.QtyL15 < 0 ? "color:#b3261e" : "")">@N0(context.QtyL15)</MudTd>
+        <MudTd Class="num">@N0(context.MassKg)</MudTd>
+        <MudTd>@context.Memo</MudTd>
+        <MudTd>@context.PostedBy@(context.ApprovedBy is null ? "" : $" / {context.ApprovedBy}")</MudTd>
+        <MudTd>
+            @if (context.TxnType != LedgerTxnType.Reversal && !_reversed.Contains(context.EntryId))
+            {
+                <AuthorizeView Roles="@Roles.Supervisor" Context="auth">
+                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error" OnClick="@(() => _reverseTarget = context)">정정</MudButton>
+                </AuthorizeView>
+            }
+        </MudTd>
+    </RowTemplate>
+    <NoRecordsContent><MudText>해당 기간의 원장이 없습니다.</MudText></NoRecordsContent>
+</MudTable>
+
+@if (_reverseTarget is { } target)
+{
+    <MudPaper Class="pa-4 mt-3" Outlined="true">
+        <MudText Typo="Typo.subtitle1">원장 #@target.EntryId 역분개 (@TypeText(target.TxnType) @N0(target.QtyL15) L)</MudText>
+        <MudStack Row="true" AlignItems="AlignItems.End">
+            <MudTextField Label="요청자(전기 담당 아이디)" @bind-Value="_requestedBy" Style="max-width:200px" />
+            <MudTextField Label="정정 사유" @bind-Value="_reason" Style="max-width:320px" />
+            <MudButton Variant="Variant.Filled" Color="Color.Error" Disabled="Busy" OnClick="ReverseAsync">역분개 승인</MudButton>
+            <MudButton Variant="Variant.Text" OnClick="@(() => _reverseTarget = null)">닫기</MudButton>
+        </MudStack>
+        <MudText Typo="Typo.caption">승인자(본인)와 요청자는 달라야 합니다(BR-16). 역분개는 오늘 운영일자로 전기됩니다.</MudText>
+    </MudPaper>
+}
+
+@code {
+    private DateTime? _from = DateTime.Today.AddDays(-7);
+    private DateTime? _to = DateTime.Today;
+    private string? _owner;
+    private IReadOnlyList<LedgerLineDto> _lines = [];
+    private HashSet<long> _reversed = [];
+    private LedgerLineDto? _reverseTarget;
+    private string? _requestedBy;
+    private string? _reason;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        var from = DateOnly.FromDateTime(_from ?? DateTime.Today.AddDays(-7));
+        var to = DateOnly.FromDateTime(_to ?? DateTime.Today);
+        _lines = await Inventory.GetLedgerAsync(_owner, from, to);
+        _reversed = _lines.Where(l => l.ReversalOfEntryId is not null).Select(l => l.ReversalOfEntryId!.Value).ToHashSet();
+    }
+
+    private async Task ReverseAsync()
+    {
+        if (_reverseTarget is null)
+        {
+            return;
+        }
+
+        var id = _reverseTarget.EntryId;
+        if (await RunAsync(() => Inventory.ReverseAsync(id, _requestedBy ?? string.Empty, _reason ?? string.Empty), "역분개를 전기했습니다."))
+        {
+            _reverseTarget = null;
+            await LoadAsync();
+        }
+    }
+
+    private static string TypeText(LedgerTxnType t) => t switch
+    {
+        LedgerTxnType.Receipt => "입고",
+        LedgerTxnType.Shipment => "출고",
+        LedgerTxnType.TransferIn => "이송 입",
+        LedgerTxnType.TransferOut => "이송 출",
+        LedgerTxnType.GainLoss => "손실/이득",
+        LedgerTxnType.Adjustment => "조정",
+        LedgerTxnType.Reversal => "역분개",
+        _ => t.ToString(),
+    };
+}

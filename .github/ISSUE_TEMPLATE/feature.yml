@@ -1,0 +1,20 @@
+name: 기능 요청
+description: 새 기능 또는 업무 규칙 변경
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: 업무 요구
+      description: 누가, 어떤 상황에서, 무엇이 필요한지
+    validations: { required: true }
+  - type: textarea
+    id: rules
+    attributes:
+      label: 업무 규칙 / 예외 조건
+      description: 수량·상태·권한 조건을 구체적으로
+  - type: input
+    id: fr
+    attributes:
+      label: 관련 요구사항
+      placeholder: FR-10

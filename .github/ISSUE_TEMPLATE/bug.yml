@@ -1,0 +1,26 @@
+name: 버그 신고
+description: 기대와 다르게 동작하는 기능
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: 현상
+      description: 무엇이 잘못됐는지, 화면 메시지나 오류 코드(BR-xx)를 함께 적어 주세요.
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes:
+      label: 재현 절차
+      placeholder: "1. op1 로 로그인\n2. 오더 화면에서 …"
+    validations: { required: true }
+  - type: textarea
+    id: expected
+    attributes:
+      label: 기대 결과
+    validations: { required: true }
+  - type: input
+    id: rule
+    attributes:
+      label: 관련 업무 규칙
+      placeholder: BR-01

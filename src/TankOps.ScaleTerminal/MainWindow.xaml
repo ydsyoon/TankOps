@@ -1,0 +1,71 @@
+<Window x:Class="TankOps.ScaleTerminal.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="TankOps 계근 단말" Height="720" Width="1180" FontFamily="Malgun Gothic" FontSize="13"
+        WindowStartupLocation="CenterScreen" Closed="OnClosed">
+  <DockPanel Margin="14">
+    <!-- 로그인 -->
+    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,10">
+      <TextBlock Text="서버" VerticalAlignment="Center" Margin="0,0,6,0" />
+      <TextBox x:Name="ServerBox" Width="220" Text="http://localhost:5155" VerticalContentAlignment="Center" />
+      <TextBlock Text="사용자" VerticalAlignment="Center" Margin="14,0,6,0" />
+      <TextBox x:Name="UserBox" Width="120" Text="wc1" VerticalContentAlignment="Center" />
+      <TextBlock Text="비밀번호" VerticalAlignment="Center" Margin="14,0,6,0" />
+      <PasswordBox x:Name="PasswordBox" Width="160" VerticalContentAlignment="Center" />
+      <Button x:Name="LoginButton" Content="로그인" Margin="10,0,0,0" Click="OnLogin" />
+      <TextBlock x:Name="LoginState" VerticalAlignment="Center" Margin="10,0,0,0" Foreground="#5B6773" />
+    </StackPanel>
+
+    <!-- 메시지 -->
+    <Border DockPanel.Dock="Bottom" Background="#F3F5F8" Padding="10,6" Margin="0,10,0,0">
+      <TextBlock x:Name="MessageText" TextWrapping="Wrap" />
+    </Border>
+
+    <Grid>
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="340" />
+        <ColumnDefinition Width="*" />
+      </Grid.ColumnDefinitions>
+
+      <!-- 계근대 표시 -->
+      <Border Grid.Column="0" Background="#14202B" CornerRadius="6" Padding="18" Margin="0,0,14,0">
+        <StackPanel>
+          <TextBlock x:Name="ScaleIdText" Text="계근대" Foreground="#9FB3C8" FontSize="14" />
+          <TextBlock x:Name="WeightText" Text="-----" Foreground="#E8F1F8" FontSize="64" FontFamily="Consolas" HorizontalAlignment="Right" Margin="0,18,0,0" />
+          <TextBlock Text="kg" Foreground="#9FB3C8" FontSize="16" HorizontalAlignment="Right" />
+          <Border x:Name="StableBadge" CornerRadius="4" Padding="10,4" Margin="0,18,0,0" HorizontalAlignment="Left" Background="#5B6773">
+            <TextBlock x:Name="StableText" Text="연결 안 됨" Foreground="White" FontWeight="SemiBold" />
+          </Border>
+          <TextBlock x:Name="ScaleDetail" Foreground="#9FB3C8" Margin="0,12,0,0" TextWrapping="Wrap" />
+          <TextBlock Foreground="#6F8496" Margin="0,24,0,0" TextWrapping="Wrap"
+                     Text="계근은 인디케이터의 안정값(같은 ST 값 3회 연속, 10초 이내)만 채택합니다. 안정값이 없으면 서버가 거절합니다(BR-13). 수기 계근은 웹 화면에서 사유와 함께 요청 → 책임자 승인." />
+        </StackPanel>
+      </Border>
+
+      <!-- 출하표 -->
+      <DockPanel Grid.Column="1">
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
+          <Button x:Name="WeighButton" Content="계근(공차/만차)" Click="OnWeigh" IsEnabled="False" />
+          <Button x:Name="VerifyButton" Content="대조" Click="OnVerify" IsEnabled="False" />
+          <Button x:Name="InvoiceButton" Content="송장 발행·인쇄" Click="OnInvoice" IsEnabled="False" />
+          <Button x:Name="DepartButton" Content="출문" Click="OnDepart" IsEnabled="False" />
+        </StackPanel>
+        <DataGrid x:Name="TicketGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" HeadersVisibility="Column"
+                  GridLinesVisibility="Horizontal" SelectionChanged="OnSelectionChanged" RowHeight="28">
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="출하표" Binding="{Binding TicketNo}" Width="140" />
+            <DataGridTextColumn Header="차량" Binding="{Binding VehiclePlate}" Width="120" />
+            <DataGridTextColumn Header="화주" Binding="{Binding OwnerCode}" Width="80" />
+            <DataGridTextColumn Header="상태" Binding="{Binding StatusText}" Width="*" />
+            <DataGridTextColumn Header="공차 kg" Binding="{Binding TareKg, StringFormat=N0}" Width="80" />
+            <DataGridTextColumn Header="Bay" Binding="{Binding BayCode}" Width="60" />
+            <DataGridTextColumn Header="적재 L15" Binding="{Binding LoadedL15, StringFormat=N0}" Width="80" />
+            <DataGridTextColumn Header="만차 kg" Binding="{Binding GrossKg, StringFormat=N0}" Width="80" />
+            <DataGridTextColumn Header="차이 %" Binding="{Binding DiffPct, StringFormat=N3}" Width="64" />
+            <DataGridTextColumn Header="송장" Binding="{Binding WaybillNo}" Width="130" />
+          </DataGrid.Columns>
+        </DataGrid>
+      </DockPanel>
+    </Grid>
+  </DockPanel>
+</Window>

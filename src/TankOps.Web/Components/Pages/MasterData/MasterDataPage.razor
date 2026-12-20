@@ -1,0 +1,163 @@
+@page "/master"
+@attribute [Authorize(Roles = "Operator,Admin")]
+@inherits AppComponentBase
+@using TankOps.Application.MasterData
+@using TankOps.Domain.MasterData
+@inject MasterDataService MasterData
+
+<PageTitle>기준정보 · TankOps</PageTitle>
+<MudText Typo="Typo.h5" Class="mb-3">기준정보</MudText>
+
+<MudTabs Elevation="1" Rounded="true" TabPanelsClass="pt-3">
+    <MudTabPanel Text="화주">
+        <MudStack Row="true" AlignItems="AlignItems.End" Class="mb-2">
+            <MudTextField Label="코드" @bind-Value="_ownerCode" Style="max-width:140px" />
+            <MudTextField Label="화주명" @bind-Value="_ownerName" Style="max-width:240px" />
+            <MudTextField Label="사업자등록번호" @bind-Value="_bizNo" Style="max-width:180px" />
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="Busy" OnClick="CreateOwnerAsync">등록</MudButton>
+        </MudStack>
+        <MudTable Items="_owners" Dense="true" Elevation="0">
+            <HeaderContent><MudTh>코드</MudTh><MudTh>화주명</MudTh><MudTh>사업자번호</MudTh><MudTh>상태</MudTh></HeaderContent>
+            <RowTemplate>
+                <MudTd>@context.Code</MudTd><MudTd>@context.Name</MudTd>
+                <MudTd>@($"{context.BizRegNo[..3]}-{context.BizRegNo[3..5]}-{context.BizRegNo[5..]}")</MudTd>
+                <MudTd>@(context.IsActive ? "사용" : "중지")</MudTd>
+            </RowTemplate>
+        </MudTable>
+    </MudTabPanel>
+    <MudTabPanel Text="제품">
+        <MudStack Row="true" AlignItems="AlignItems.End" Class="mb-2" Wrap="Wrap.Wrap">
+            <MudTextField Label="코드" @bind-Value="_productCode" Style="max-width:120px" />
+            <MudTextField Label="제품명" @bind-Value="_productName" Style="max-width:200px" />
+            <MudSelect T="VcfGroup" Label="VCF 제품군" @bind-Value="_group" Style="max-width:180px">
+                @foreach (var g in Enum.GetValues<VcfGroup>()) { <MudSelectItem Value="g">@g</MudSelectItem> }
+            </MudSelect>
+            <MudNumericField T="decimal" Label="기준 밀도(15°C)" @bind-Value="_density" Format="0.0" Style="max-width:150px" />
+            <MudNumericField T="decimal" Label="손실 허용치(%)" @bind-Value="_tolerance" Format="0.00" Style="max-width:140px" />
+            <MudCheckBox T="bool" Label="보세" @bind-Value="_bonded" />
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="Busy" OnClick="CreateProductAsync">등록</MudButton>
+        </MudStack>
+        <MudTable Items="_products" Dense="true" Elevation="0">
+            <HeaderContent><MudTh>코드</MudTh><MudTh>제품명</MudTh><MudTh>VCF 제품군</MudTh><MudTh Class="num">밀도(15°C)</MudTh><MudTh>보세</MudTh><MudTh Class="num">손실 허용치</MudTh></HeaderContent>
+            <RowTemplate>
+                <MudTd>@context.Code</MudTd><MudTd>@context.Name</MudTd><MudTd>@context.VcfGroup</MudTd>
+                <MudTd Class="num">@context.RefDensity15.ToString("0.0")</MudTd><MudTd>@(context.IsBonded ? "보세" : "-")</MudTd>
+                <MudTd Class="num">@context.LossTolerancePct.ToString("0.00")%</MudTd>
+            </RowTemplate>
+        </MudTable>
+    </MudTabPanel>
+    <MudTabPanel Text="탱크">
+        <MudStack Row="true" AlignItems="AlignItems.End" Class="mb-2" Wrap="Wrap.Wrap">
+            <MudTextField Label="코드" @bind-Value="_tankCode" Style="max-width:120px" />
+            <MudNumericField T="decimal" Label="용량(L)" @bind-Value="_capacity" Format="N0" Style="max-width:160px" />
+            <MudNumericField T="decimal" Label="안전 상한(%)" @bind-Value="_safeFill" Format="0.0" Style="max-width:130px" />
+            <MudSelect T="string" Label="제품" @bind-Value="_tankProduct" Clearable="true" Style="max-width:180px">
+                @foreach (var p in _products) { <MudSelectItem Value="@p.Code">@p.Code</MudSelectItem> }
+            </MudSelect>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="Busy" OnClick="CreateTankAsync">등록</MudButton>
+        </MudStack>
+        <MudTable Items="_tanks" Dense="true" Elevation="0">
+            <HeaderContent><MudTh>코드</MudTh><MudTh>제품</MudTh><MudTh Class="num">용량(L)</MudTh><MudTh Class="num">안전 상한</MudTh><MudTh>상태</MudTh><MudTh Class="num">재고(L@15°C)</MudTh></HeaderContent>
+            <RowTemplate>
+                <MudTd>@context.Code</MudTd><MudTd>@(context.ProductCode ?? "-")</MudTd><MudTd Class="num">@N0(context.CapacityL)</MudTd>
+                <MudTd Class="num">@context.SafeFillPct.ToString("0.0")%</MudTd><MudTd>@context.OpState</MudTd><MudTd Class="num">@N0(context.StockL15)</MudTd>
+            </RowTemplate>
+        </MudTable>
+    </MudTabPanel>
+    <MudTabPanel Text="차량">
+        <MudStack Row="true" AlignItems="AlignItems.End" Wrap="Wrap.Wrap" Class="mb-2">
+            <MudTextField Label="차량번호" @bind-Value="_plate" Style="max-width:150px" />
+            <MudTextField Label="운송사" @bind-Value="_carrier" Style="max-width:160px" />
+            <MudNumericField T="decimal" Label="최대 총중량 kg" @bind-Value="_maxGross" Style="max-width:140px" />
+            <MudNumericField T="decimal" Label="공차 kg" @bind-Value="_tare" Style="max-width:120px" />
+            <MudNumericField T="decimal" Label="구획 용량 L" @bind-Value="_compartment" Style="max-width:130px" />
+            <MudDatePicker Label="검사 유효" @bind-Date="_inspection" DateFormat="yyyy-MM-dd" Style="max-width:150px" />
+            <MudTextField Label="허용 화주(쉼표)" @bind-Value="_permits" Style="max-width:200px" />
+            <MudButton Variant="Variant.Filled" Disabled="Busy" OnClick="CreateVehicleAsync">등록</MudButton>
+        </MudStack>
+        <MudTable Items="_vehicles" Dense="true" Elevation="0">
+            <HeaderContent><MudTh>차량번호</MudTh><MudTh>운송사</MudTh><MudTh Class="num">최대 총중량</MudTh><MudTh Class="num">공차</MudTh><MudTh Class="num">구획 용량</MudTh><MudTh>검사 유효</MudTh><MudTh>허용 화주</MudTh></HeaderContent>
+            <RowTemplate>
+                <MudTd>@context.PlateNo</MudTd><MudTd>@context.Carrier</MudTd><MudTd Class="num">@N0(context.MaxGrossKg)</MudTd><MudTd Class="num">@N0(context.NominalTareKg)</MudTd>
+                <MudTd Class="num">@N0(context.CompartmentCapacityL)</MudTd>
+                <MudTd Style="@(context.InspectionValidTo < DateOnly.FromDateTime(DateTime.Today) ? "color:#b3261e" : "")">@context.InspectionValidTo.ToString("yyyy-MM-dd")</MudTd>
+                <MudTd>@string.Join(", ", context.PermittedOwners)</MudTd>
+            </RowTemplate>
+        </MudTable>
+    </MudTabPanel>
+    <MudTabPanel Text="기사·Bay">
+        <MudStack Row="true" AlignItems="AlignItems.End" Class="mb-2">
+            <MudTextField Label="이름" @bind-Value="_driverName" Style="max-width:140px" />
+            <MudTextField Label="위험물 운송 자격번호" @bind-Value="_license" Style="max-width:200px" />
+            <MudDatePicker Label="자격 유효" @bind-Date="_qualification" DateFormat="yyyy-MM-dd" Style="max-width:150px" />
+            <MudButton Variant="Variant.Filled" Disabled="Busy" OnClick="CreateDriverAsync">기사 등록</MudButton>
+        </MudStack>
+        <MudTable Items="_drivers" Dense="true" Elevation="0">
+            <HeaderContent><MudTh>이름</MudTh><MudTh>자격번호</MudTh><MudTh>자격 유효</MudTh></HeaderContent>
+            <RowTemplate>
+                <MudTd>@context.Name</MudTd><MudTd>@context.LicenseNo</MudTd>
+                <MudTd Style="@(context.QualificationValidTo < DateOnly.FromDateTime(DateTime.Today) ? "color:#b3261e" : "")">@context.QualificationValidTo.ToString("yyyy-MM-dd")</MudTd>
+            </RowTemplate>
+        </MudTable>
+        <MudText Typo="Typo.subtitle2" Class="mt-4">적하 Bay (Modbus Unit ID = 현장 Bay 제어기 주소)</MudText>
+        <MudTable Items="_bays" Dense="true" Elevation="0">
+            <HeaderContent><MudTh>Bay</MudTh><MudTh>Unit ID</MudTh><MudTh>전용 제품</MudTh></HeaderContent>
+            <RowTemplate><MudTd>@context.Code</MudTd><MudTd>@context.UnitId</MudTd><MudTd>@(context.ProductCode ?? "공용")</MudTd></RowTemplate>
+        </MudTable>
+    </MudTabPanel>
+</MudTabs>
+
+@code {
+    private IReadOnlyList<OwnerDto> _owners = [];
+    private IReadOnlyList<ProductDto> _products = [];
+    private IReadOnlyList<TankDto> _tanks = [];
+    private string? _ownerCode, _ownerName, _bizNo, _productCode, _productName, _tankCode, _tankProduct;
+    private VcfGroup _group = VcfGroup.FuelOil;
+    private decimal _density = 830m, _tolerance = 0.20m, _capacity = 5_000_000m, _safeFill = 95m;
+    private bool _bonded;
+    private IReadOnlyList<VehicleDto> _vehicles = [];
+    private IReadOnlyList<DriverDto> _drivers = [];
+    private IReadOnlyList<BayDto> _bays = [];
+    private string? _plate, _carrier, _permits, _driverName, _license;
+    private decimal _maxGross = 40_000m, _tare = 15_000m, _compartment = 30_000m;
+    private DateTime? _inspection = DateTime.Today.AddYears(1), _qualification = DateTime.Today.AddYears(1);
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _owners = await MasterData.GetOwnersAsync();
+        _products = await MasterData.GetProductsAsync();
+        _tanks = await MasterData.GetTanksAsync();
+        _vehicles = await MasterData.GetVehiclesAsync();
+        _drivers = await MasterData.GetDriversAsync();
+        _bays = await MasterData.GetBaysAsync();
+    }
+
+    private async Task CreateVehicleAsync()
+    {
+        var owners = (_permits ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (await RunAsync(() => MasterData.CreateVehicleAsync(_plate ?? "", _carrier ?? "", _maxGross, _tare, _compartment,
+                DateOnly.FromDateTime(_inspection ?? DateTime.Today), owners), "차량을 등록했습니다.")) await LoadAsync();
+    }
+
+    private async Task CreateDriverAsync()
+    {
+        if (await RunAsync(() => MasterData.CreateDriverAsync(_driverName ?? "", _license ?? "", DateOnly.FromDateTime(_qualification ?? DateTime.Today)), "기사를 등록했습니다.")) await LoadAsync();
+    }
+
+    private async Task CreateOwnerAsync()
+    {
+        if (await RunAsync(() => MasterData.CreateOwnerAsync(_ownerCode ?? "", _ownerName ?? "", _bizNo ?? ""), "화주를 등록했습니다.")) await LoadAsync();
+    }
+
+    private async Task CreateProductAsync()
+    {
+        if (await RunAsync(() => MasterData.CreateProductAsync(_productCode ?? "", _productName ?? "", _group, _density, _bonded, _tolerance), "제품을 등록했습니다.")) await LoadAsync();
+    }
+
+    private async Task CreateTankAsync()
+    {
+        if (await RunAsync(() => MasterData.CreateTankAsync(_tankCode ?? "", _capacity, _safeFill, _tankProduct), "탱크를 등록했습니다.")) await LoadAsync();
+    }
+}

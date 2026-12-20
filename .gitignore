@@ -1,0 +1,28 @@
+# .NET
+bin/
+obj/
+*.user
+*.suo
+.vs/
+TestResults/
+coverage*/
+*.trx
+artifacts/
+
+# IDE
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Secrets / local env
+.env
+*.local.json
+appsettings.*.local.json
+
+# Playwright
+playwright-report/
+.playwright/
+
+# OS
+Thumbs.db
+.DS_Store

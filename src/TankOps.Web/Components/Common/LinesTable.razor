@@ -1,0 +1,18 @@
+@using TankOps.Application.Closing
+<MudTable Items="Lines" Dense="true" Elevation="0" Class="mt-2">
+    <HeaderContent>
+        <MudTh>탱크</MudTh><MudTh>제품</MudTh><MudTh Class="num">장부 L15</MudTh><MudTh Class="num">실물 L15</MudTh><MudTh Class="num">차이 L15</MudTh><MudTh Class="num">차이 %</MudTh><MudTh Class="num">허용 %</MudTh><MudTh>판정</MudTh>
+    </HeaderContent>
+    <RowTemplate>
+        <MudTd>@context.TankCode</MudTd><MudTd>@context.ProductCode</MudTd>
+        <MudTd Class="num">@context.BookL15.ToString("N0")</MudTd><MudTd Class="num">@context.PhysicalL15.ToString("N0")</MudTd>
+        <MudTd Class="num" Style="@(context.DiffL15 < 0 ? "color:#b3261e" : "")">@context.DiffL15.ToString("N0")</MudTd>
+        <MudTd Class="num">@context.DiffPct.ToString("0.000")</MudTd><MudTd Class="num">@context.TolerancePct.ToString("0.00")</MudTd>
+        <MudTd>@(context.WithinTolerance ? "이내" : "초과")</MudTd>
+    </RowTemplate>
+</MudTable>
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<CloseLineDto> Lines { get; set; } = [];
+}

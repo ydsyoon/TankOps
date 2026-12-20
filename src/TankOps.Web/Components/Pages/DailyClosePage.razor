@@ -1,0 +1,136 @@
+@page "/closing"
+@attribute [Authorize(Roles = "Operator,Supervisor,Admin")]
+@inherits AppComponentBase
+@using TankOps.Application.Closing
+@using TankOps.Application.Gauging
+@using TankOps.Application.Abstractions
+@using TankOps.Domain.Closing
+@inject ClosingService Closing
+@inject GaugingService Gauging
+@inject IClock Clock
+
+<PageTitle>일마감 · TankOps</PageTitle>
+<MudText Typo="Typo.h5" Class="mb-1">일마감</MudText>
+<MudText Typo="Typo.caption" Class="mb-3 d-block">
+    사전 점검 → 원장 검산(BR-14b) → 마감 계측 확인 → 장부·실물 대사(BR-14) → 허용치 초과 시 보류·승인(BR-16) → 손실/이득 화주 배분 → 일별 잔액 → ERP 일일 재고 → 잠금(BR-07).
+</MudText>
+
+<MudPaper Class="pa-4" Outlined="true">
+    <MudText>마지막 마감일: <b>@(_last?.ToString("yyyy-MM-dd") ?? "없음")</b> · 오늘 운영일자: @Clock.BusinessDate.ToString("yyyy-MM-dd")</MudText>
+    <MudStack Row="true" AlignItems="AlignItems.End" Class="mt-3" Wrap="Wrap.Wrap">
+        <MudDatePicker Label="마감할 운영일자" @bind-Date="_date" DateFormat="yyyy-MM-dd" Style="max-width:200px" />
+        <MudButton Variant="Variant.Outlined" Disabled="Busy" OnClick="CaptureAsync" StartIcon="@Icons.Material.Filled.Sensors">마감 계측 일괄 확정(ATG)</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="Busy" OnClick="CloseAsync">대사 후 마감</MudButton>
+    </MudStack>
+    <MudText Typo="Typo.caption">ATG 값이 Stale 이거나(BR-18) 그 일자 이후 거래가 있는 탱크는 계측 화면에서 수기로 입력하세요.</MudText>
+</MudPaper>
+
+@if (_captureMessages.Count > 0)
+{
+    <MudPaper Class="pa-3 mt-3" Outlined="true">
+        @foreach (var m in _captureMessages)
+        {
+            <MudText Typo="Typo.body2">@m</MudText>
+        }
+    </MudPaper>
+}
+
+@if (_result is { } r)
+{
+    <MudAlert Class="mt-3" Severity="@(r.Closed ? Severity.Success : r.Outcome == CloseOutcome.Held ? Severity.Warning : Severity.Error)">
+        @OutcomeText(r.Outcome)
+    </MudAlert>
+    @foreach (var p in r.Problems)
+    {
+        <MudText Typo="Typo.body2" Class="ml-2">· @p</MudText>
+    }
+    @if (r.Mismatches.Count > 0)
+    {
+        <MudTable Items="r.Mismatches" Dense="true">
+            <HeaderContent><MudTh>범위</MudTh><MudTh>화주 ID</MudTh><MudTh>탱크/제품 ID</MudTh><MudTh Class="num">원장 합</MudTh><MudTh Class="num">잔액</MudTh></HeaderContent>
+            <RowTemplate><MudTd>@context.Scope</MudTd><MudTd>@context.OwnerId</MudTd><MudTd>@context.KeyId</MudTd><MudTd Class="num">@N0(context.LedgerQty)</MudTd><MudTd Class="num">@N0(context.BalanceQty)</MudTd></RowTemplate>
+        </MudTable>
+    }
+    @if (r.Lines.Count > 0)
+    {
+        <LinesTable Lines="r.Lines" />
+    }
+}
+
+<MudText Typo="Typo.h6" Class="mt-6 mb-2">마감 이력</MudText>
+<MudTable Items="_history" Dense="true" Hover="true" Elevation="1">
+    <HeaderContent><MudTh>운영일자</MudTh><MudTh>상태</MudTh><MudTh>실행</MudTh><MudTh>승인</MudTh><MudTh>마감</MudTh><MudTh>메모</MudTh><MudTh></MudTh></HeaderContent>
+    <RowTemplate>
+        <MudTd>@context.BusinessDate.ToString("yyyy-MM-dd")</MudTd>
+        <MudTd><MudChip T="string" Size="Size.Small" Color="@(context.Status == DailyCloseStatus.Closed ? Color.Success : context.Status == DailyCloseStatus.Held ? Color.Warning : Color.Default)">@context.Status</MudChip></MudTd>
+        <MudTd>@context.RequestedBy</MudTd><MudTd>@context.ApprovedBy</MudTd>
+        <MudTd>@context.ClosedBy @context.ClosedAt?.ToOffset(TimeSpan.FromHours(9)).ToString("MM-dd HH:mm")</MudTd>
+        <MudTd Style="white-space:normal;max-width:420px">@context.HeldReason</MudTd>
+        <MudTd>
+            <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@(() => _selected = _selected == context ? null : context)">대사표</MudButton>
+            <MudButton Size="Size.Small" Variant="Variant.Text" Href="@($"/api/v1/reports/daily-inventory.xlsx?date={context.BusinessDate:yyyy-MM-dd}")" Target="_blank">Excel</MudButton>
+        </MudTd>
+    </RowTemplate>
+    <NoRecordsContent><MudText>마감 이력이 없습니다.</MudText></NoRecordsContent>
+</MudTable>
+@if (_selected is { } s)
+{
+    <MudText Typo="Typo.subtitle1" Class="mt-3">@s.BusinessDate.ToString("yyyy-MM-dd") 대사표</MudText>
+    <LinesTable Lines="s.Lines" />
+}
+
+@code {
+    private DateOnly? _last;
+    private DateTime? _date;
+    private CloseResult? _result;
+    private IReadOnlyList<DailyCloseDto> _history = [];
+    private DailyCloseDto? _selected;
+    private List<string> _captureMessages = [];
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _last = await Closing.GetLastClosedDateAsync();
+        var next = _last?.AddDays(1) ?? Clock.BusinessDate.AddDays(-1);
+        _date ??= next.ToDateTime(TimeOnly.MinValue);
+        _history = await Closing.ListAsync();
+    }
+
+    private DateOnly? Date => _date is null ? null : DateOnly.FromDateTime(_date.Value);
+
+    private async Task CaptureAsync()
+    {
+        if (Date is { } d)
+        {
+            await RunAsync(async () => _captureMessages = (await Gauging.CaptureClosingForAllAsync(d)).ToList());
+        }
+    }
+
+    private async Task CloseAsync()
+    {
+        if (Date is not { } date)
+        {
+            return;
+        }
+
+        await RunAsync(async () =>
+        {
+            _result = await Closing.CloseAsync(date);
+            await LoadAsync();
+            if (_result.Closed)
+            {
+                _date = date.AddDays(1).ToDateTime(TimeOnly.MinValue);
+            }
+        });
+    }
+
+    private static string OutcomeText(CloseOutcome o) => o switch
+    {
+        CloseOutcome.Closed => "마감을 완료했습니다. 손실/이득 배분과 ERP 일일 재고 송신 대기열 등록까지 끝났습니다.",
+        CloseOutcome.Held => "허용치를 넘은 탱크가 있어 보류했습니다. 운영 책임자가 승인함에서 원인 메모와 함께 승인한 뒤 다시 마감하세요.",
+        CloseOutcome.MissingGauging => "마감 계측이 없는 탱크가 있습니다.",
+        CloseOutcome.OpenWork => "진행 중인 출하 작업이 있습니다.",
+        _ => "원장 검산 불일치 — 마감하지 않았습니다.",
+    };
+}

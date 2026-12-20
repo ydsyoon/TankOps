@@ -1,0 +1,60 @@
+@page "/inventory"
+@attribute [Authorize]
+@inherits AppComponentBase
+@using TankOps.Application.Inventory
+@inject InventoryService Inventory
+
+<PageTitle>재고 · TankOps</PageTitle>
+<MudText Typo="Typo.h5" Class="mb-3">재고</MudText>
+
+<MudTabs Elevation="1" Rounded="true" TabPanelsClass="pt-3">
+    <MudTabPanel Text="화주·제품별 (가용재고)">
+        <MudText Typo="Typo.caption">가용재고 = 장부재고 − 미소진 예약 − 보류수량 (BR-01)</MudText>
+        <MudTable Items="_stocks" Dense="true" Hover="true" Elevation="0">
+            <HeaderContent>
+                <MudTh>화주</MudTh><MudTh>제품</MudTh><MudTh Class="num">장부 (L@15°C)</MudTh><MudTh Class="num">예약</MudTh>
+                <MudTh Class="num">보류</MudTh><MudTh Class="num">가용</MudTh><MudTh Class="num">질량 (kg)</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd>@context.OwnerCode</MudTd><MudTd>@context.ProductCode</MudTd>
+                <MudTd Class="num">@N0(context.BookL15)</MudTd><MudTd Class="num">@N0(context.ReservedL15)</MudTd>
+                <MudTd Class="num">@N0(context.HeldL15)</MudTd><MudTd Class="num"><b>@N0(context.AvailableL15)</b></MudTd>
+                <MudTd Class="num">@N0(context.BookMassKg)</MudTd>
+            </RowTemplate>
+            <FooterContent>
+                <MudTd colspan="2"><b>합계</b></MudTd>
+                <MudTd Class="num"><b>@N0(_stocks.Sum(s => s.BookL15))</b></MudTd><MudTd Class="num">@N0(_stocks.Sum(s => s.ReservedL15))</MudTd>
+                <MudTd Class="num">@N0(_stocks.Sum(s => s.HeldL15))</MudTd><MudTd Class="num"><b>@N0(_stocks.Sum(s => s.AvailableL15))</b></MudTd>
+                <MudTd Class="num">@N0(_stocks.Sum(s => s.BookMassKg))</MudTd>
+            </FooterContent>
+        </MudTable>
+    </MudTabPanel>
+    <MudTabPanel Text="탱크별 (공동 보관)">
+        <MudText Typo="Typo.caption">한 탱크에는 한 제품만, 여러 화주 재고가 함께 보관될 수 있습니다.</MudText>
+        <MudTable Items="_balances" Dense="true" Hover="true" Elevation="0" GroupBy="_groupByTank">
+            <HeaderContent>
+                <MudTh>탱크</MudTh><MudTh>화주</MudTh><MudTh>제품</MudTh><MudTh Class="num">수량 (L@15°C)</MudTh><MudTh Class="num">질량 (kg)</MudTh>
+            </HeaderContent>
+            <GroupHeaderTemplate>
+                <MudTh colspan="5"><b>@context.Key</b> · 합계 @N0(context.Items.Sum(i => i.QtyL15)) L</MudTh>
+            </GroupHeaderTemplate>
+            <RowTemplate>
+                <MudTd>@context.TankCode</MudTd><MudTd>@context.OwnerCode</MudTd><MudTd>@context.ProductCode</MudTd>
+                <MudTd Class="num">@N0(context.QtyL15)</MudTd><MudTd Class="num">@N0(context.MassKg)</MudTd>
+            </RowTemplate>
+        </MudTable>
+    </MudTabPanel>
+</MudTabs>
+
+@code {
+    private IReadOnlyList<OwnerStockDto> _stocks = [];
+    private IReadOnlyList<TankBalanceDto> _balances = [];
+
+    private readonly TableGroupDefinition<TankBalanceDto> _groupByTank = new() { GroupName = "탱크", Selector = b => b.TankCode };
+
+    protected override async Task OnInitializedAsync()
+    {
+        _stocks = await Inventory.GetOwnerStocksAsync();
+        _balances = await Inventory.GetTankBalancesAsync();
+    }
+}

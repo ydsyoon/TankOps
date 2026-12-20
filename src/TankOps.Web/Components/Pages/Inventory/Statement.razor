@@ -1,0 +1,101 @@
+@page "/statement"
+@attribute [Authorize]
+@inherits AppComponentBase
+@using TankOps.Application.Inventory
+@using TankOps.Application.MasterData
+@inject InventoryService Inventory
+@inject MasterDataService Master
+
+<PageTitle>수불부·이송·조정 · TankOps</PageTitle>
+<MudText Typo="Typo.h5" Class="mb-1">화주 수불부 · 이송 · 조정</MudText>
+<MudText Typo="Typo.caption" Class="mb-3 d-block">수불부는 원장에서 바로 집계합니다(기초 + 입고 + 출고 + 이송 + 손실/이득 + 조정 = 기말). 역분개는 원거래 칸에서 빠집니다.</MudText>
+
+<MudTabs Elevation="1" Rounded="true" TabPanelsClass="pt-3">
+    <MudTabPanel Text="수불부">
+        <MudPaper Class="pa-2 mb-2 d-flex gap-2 align-center" Elevation="0">
+            <MudDatePicker Label="시작" @bind-Date="_from" DateFormat="yyyy-MM-dd" Style="max-width:160px" />
+            <MudDatePicker Label="종료" @bind-Date="_to" DateFormat="yyyy-MM-dd" Style="max-width:160px" />
+            <MudTextField Label="화주 코드" @bind-Value="_owner" Style="max-width:140px" />
+            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Search" OnClick="LoadAsync">조회</MudButton>
+            <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Download" Href="@ExcelUrl" Target="_blank">Excel</MudButton>
+        </MudPaper>
+        <MudTable Items="_rows" Dense="true" Hover="true" Elevation="0">
+            <HeaderContent>
+                <MudTh>화주</MudTh><MudTh>제품</MudTh><MudTh Class="num">기초</MudTh><MudTh Class="num">입고</MudTh><MudTh Class="num">출고</MudTh><MudTh Class="num">이송</MudTh>
+                <MudTh Class="num">손실/이득</MudTh><MudTh Class="num">조정</MudTh><MudTh Class="num">기말 L15</MudTh><MudTh Class="num">기말 kg</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd>@context.OwnerCode</MudTd><MudTd>@context.ProductCode</MudTd><MudTd Class="num">@N0(context.OpeningL15)</MudTd>
+                <MudTd Class="num">@N0(context.ReceiptL15)</MudTd><MudTd Class="num">@N0(context.ShipmentL15)</MudTd><MudTd Class="num">@N0(context.TransferL15)</MudTd>
+                <MudTd Class="num">@N0(context.GainLossL15)</MudTd><MudTd Class="num">@N0(context.AdjustmentL15)</MudTd>
+                <MudTd Class="num"><b>@N0(context.ClosingL15)</b></MudTd><MudTd Class="num">@N0(context.ClosingMassKg)</MudTd>
+            </RowTemplate>
+        </MudTable>
+    </MudTabPanel>
+    <AuthorizeView Roles="Operator,Admin" Context="auth">
+        <MudTabPanel Text="이송·명의 변경">
+            <MudStack Row="true" AlignItems="AlignItems.End" Wrap="Wrap.Wrap">
+                <MudTextField Label="보내는 화주" @bind-Value="_tFromOwner" Style="max-width:120px" />
+                <MudTextField Label="보내는 탱크" @bind-Value="_tFromTank" Style="max-width:110px" />
+                <MudTextField Label="받는 화주" @bind-Value="_tToOwner" Style="max-width:120px" />
+                <MudTextField Label="받는 탱크" @bind-Value="_tToTank" Style="max-width:110px" />
+                <MudNumericField T="decimal" Label="수량 L15" @bind-Value="_tQty" Style="max-width:140px" />
+                <MudTextField Label="참조번호(멱등)" @bind-Value="_tRef" Style="max-width:160px" />
+                <MudButton Variant="Variant.Filled" Disabled="Busy" OnClick="TransferAsync">이송 전기</MudButton>
+            </MudStack>
+            <MudText Typo="Typo.caption">같은 제품끼리만, 받는 탱크는 제품·용량 검사(BR-02, BR-03). 같은 참조번호 재요청은 한 번만 전기됩니다(BR-17).</MudText>
+        </MudTabPanel>
+        <MudTabPanel Text="재고 조정 요청">
+            <MudStack Row="true" AlignItems="AlignItems.End" Wrap="Wrap.Wrap">
+                <MudTextField Label="화주" @bind-Value="_aOwner" Style="max-width:120px" />
+                <MudTextField Label="탱크" @bind-Value="_aTank" Style="max-width:110px" />
+                <MudNumericField T="decimal" Label="수량 L15(±)" @bind-Value="_aQty" Style="max-width:140px" />
+                <MudNumericField T="decimal" Label="질량 kg(±)" @bind-Value="_aMass" Style="max-width:140px" />
+                <MudSelect T="string" Label="사유 코드" @bind-Value="_aReason" Style="max-width:160px">
+                    <MudSelectItem Value="@("CALIBRATION")">검정 오차</MudSelectItem>
+                    <MudSelectItem Value="@("MIGRATION")">이관 보정</MudSelectItem>
+                    <MudSelectItem Value="@("CUSTOMS")">세관 지시</MudSelectItem>
+                    <MudSelectItem Value="@("OTHER")">기타</MudSelectItem>
+                </MudSelect>
+                <MudTextField Label="상세 사유" @bind-Value="_aMemo" Style="min-width:260px" />
+                <MudButton Variant="Variant.Filled" Disabled="Busy" OnClick="AdjustAsync">승인 요청</MudButton>
+            </MudStack>
+            <MudText Typo="Typo.caption">운영 책임자가 승인하면 Adjustment 로 전기됩니다(BR-16).</MudText>
+        </MudTabPanel>
+    </AuthorizeView>
+</MudTabs>
+
+@code {
+    private DateTime? _from = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+    private DateTime? _to = DateTime.Today;
+    private string? _owner;
+    private IReadOnlyList<StatementLineDto> _rows = [];
+    private string? _tFromOwner, _tFromTank, _tToOwner, _tToTank, _tRef;
+    private decimal _tQty;
+    private string? _aOwner, _aTank, _aReason = "CALIBRATION", _aMemo;
+    private decimal _aQty, _aMass;
+
+    private DateOnly From => DateOnly.FromDateTime(_from ?? DateTime.Today);
+
+    private DateOnly To => DateOnly.FromDateTime(_to ?? DateTime.Today);
+
+    private string ExcelUrl => $"/api/v1/reports/statement.xlsx?from={From:yyyy-MM-dd}&to={To:yyyy-MM-dd}" + (string.IsNullOrWhiteSpace(_owner) ? "" : $"&ownerCode={Uri.EscapeDataString(_owner)}");
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private Task LoadAsync() => RunAsync(async () => _rows = await Inventory.GetStatementAsync(From, To, _owner));
+
+    private async Task TransferAsync()
+    {
+        var cmd = new TransferCommand(_tFromOwner ?? "", _tFromTank ?? "", _tToOwner ?? "", _tToTank ?? "", _tQty, _tRef ?? "", null);
+        PostingResult? result = null;
+        if (await RunAsync(async () => result = await Inventory.TransferAsync(cmd)))
+        {
+            Snackbar.Add(result!.AlreadyPosted ? $"이미 전기된 이송입니다(원장 #{result.EntryId})." : $"이송을 전기했습니다(원장 #{result.EntryId}).", Severity.Success);
+            await LoadAsync();
+        }
+    }
+
+    private Task AdjustAsync() =>
+        RunAsync(async () => Snackbar.Add($"승인 요청 #{await Inventory.RequestAdjustmentAsync(new AdjustmentRequest(_aOwner ?? "", _aTank ?? "", _aQty, _aMass, _aReason ?? "", _aMemo ?? ""))}", Severity.Success));
+}

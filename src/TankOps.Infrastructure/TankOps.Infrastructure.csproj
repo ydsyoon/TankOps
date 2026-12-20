@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>TankOps.Infrastructure</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" />
+    <PackageReference Include="Aspire.Microsoft.EntityFrameworkCore.SqlServer" />
+    <PackageReference Include="Dapper" />
+    <PackageReference Include="QuestPDF" />
+    <PackageReference Include="ClosedXML" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../TankOps.Application/TankOps.Application.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- db/ 의 SQL 스크립트(트리거·저장 프로시저)는 마이그레이션에서 적용한다. -->
+    <EmbeddedResource Include="../../db/**/*.sql" LogicalName="db/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,199 @@
+@page "/gauging"
+@attribute [Authorize(Roles = "Operator,Supervisor,Admin,WeighClerk")]
+@inherits AppComponentBase
+@implements IDisposable
+@using TankOps.Application.Gauging
+@using TankOps.Application.MasterData
+@using TankOps.Domain.Gauging
+@inject GaugingService Gauging
+@inject MasterDataService Master
+@inject TankOps.Application.Abstractions.IClock Clock
+
+<PageTitle>계측·ATG · TankOps</PageTitle>
+<MudText Typo="Typo.h5" Class="mb-1">탱크 계측 · ATG</MudText>
+<MudText Typo="Typo.caption" Class="mb-3 d-block">
+    액위 → 검정표 보간(TOV) − 자유수 = GOV → VCF(ASTM D1250 Table 54, 5자리) → GSV(L@15℃, 마지막에 한 번 반올림) → 공기중 질량 = GSV × (밀도 − 1.1).
+    ATG 값은 60초 이상 갱신이 없거나 카운터가 멈추거나 센서 오류면 Stale(BR-18).
+</MudText>
+
+<MudTabs Elevation="1" Rounded="true" TabPanelsClass="pt-3">
+    <MudTabPanel Text="ATG 현황">
+        <MudTable Items="_atg" Dense="true" Hover="true" Elevation="0">
+            <HeaderContent>
+                <MudTh>탱크</MudTh><MudTh>제품</MudTh><MudTh Class="num">액위 mm</MudTh><MudTh Class="num">온도 ℃</MudTh><MudTh Class="num">수분 mm</MudTh>
+                <MudTh Class="num">ATG GSV</MudTh><MudTh Class="num">장부 L15</MudTh><MudTh Class="num">차이</MudTh><MudTh>카운터</MudTh><MudTh>상태</MudTh><MudTh></MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd>@context.TankCode</MudTd><MudTd>@context.ProductCode</MudTd>
+                <MudTd Class="num">@N0(context.LevelMm)</MudTd><MudTd Class="num">@context.TemperatureC.ToString("0.0")</MudTd><MudTd Class="num">@context.WaterMm</MudTd>
+                <MudTd Class="num">@(context.GsvL15 is { } g ? N0(g) : "-")</MudTd><MudTd Class="num">@N0(context.BookL15)</MudTd>
+                <MudTd Class="num">@(context.GsvL15 is { } g2 ? N0(g2 - context.BookL15) : "")</MudTd>
+                <MudTd>@context.Counter <small>@context.ReadAt.ToOffset(TimeSpan.FromHours(9)).ToString("HH:mm:ss")</small></MudTd>
+                <MudTd>
+                    @if (context.IsStale)
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Error">Stale@((context.StatusBits & 0b1000) != 0 ? " 센서" : "")</MudChip>
+                    }
+                    else
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Success">정상</MudChip>
+                    }
+                </MudTd>
+                <MudTd><MudButton Size="Size.Small" Variant="Variant.Text" Disabled="@(Busy || context.IsStale)" OnClick="@(() => CaptureAsync(context.TankCode))">계측 확정</MudButton></MudTd>
+            </RowTemplate>
+            <NoRecordsContent><MudText>ATG 값이 없습니다. 현장 시뮬레이터(FieldSim)와 Worker 를 실행하세요.</MudText></NoRecordsContent>
+        </MudTable>
+    </MudTabPanel>
+
+    <MudTabPanel Text="수기 계측">
+        <MudStack Row="true" AlignItems="AlignItems.End" Wrap="Wrap.Wrap">
+            <MudSelect T="string" Label="탱크" @bind-Value="_tank" Style="min-width:140px">
+                @foreach (var t in _tanks)
+                {
+                    <MudSelectItem Value="@t.Code">@t.Code (@t.ProductCode)</MudSelectItem>
+                }
+            </MudSelect>
+            <MudNumericField T="int" Label="액위 mm" @bind-Value="_level" Style="max-width:130px" />
+            <MudNumericField T="int" Label="수분 mm" @bind-Value="_water" Style="max-width:110px" />
+            <MudNumericField T="decimal" Label="온도 ℃" @bind-Value="_temp" Format="0.0" Style="max-width:110px" />
+            <MudNumericField T="decimal?" Label="15℃ 밀도(비우면 기준값)" @bind-Value="_density" Style="max-width:200px" />
+            <MudSelect T="GaugePurpose" Label="목적" @bind-Value="_purpose" Style="max-width:150px">
+                @foreach (var p in Enum.GetValues<GaugePurpose>())
+                {
+                    <MudSelectItem Value="@p">@p</MudSelectItem>
+                }
+            </MudSelect>
+            <MudDatePicker Label="운영일자" @bind-Date="_date" DateFormat="yyyy-MM-dd" Style="max-width:160px" />
+            <MudButton Variant="Variant.Filled" Disabled="Busy" OnClick="ManualAsync">계산·저장</MudButton>
+        </MudStack>
+        @if (_last is { } g)
+        {
+            <MudAlert Severity="Severity.Info" Class="mt-3">
+                @g.TankCode: TOV @N0(g.TovL) − 자유수 @N0(g.FreeWaterL) = GOV @N0(g.GovL) L × VCF @g.Vcf.ToString("0.00000") = <b>GSV @N0(g.GsvL15) L</b>, 질량 @N0(g.MassAirKg) kg
+            </MudAlert>
+        }
+    </MudTabPanel>
+
+    <MudTabPanel Text="계측 이력">
+        <MudTable Items="_history" Dense="true" Hover="true" Elevation="0">
+            <HeaderContent>
+                <MudTh>시각</MudTh><MudTh>운영일자</MudTh><MudTh>탱크</MudTh><MudTh>출처</MudTh><MudTh>목적</MudTh><MudTh Class="num">액위</MudTh><MudTh Class="num">온도</MudTh>
+                <MudTh Class="num">GOV</MudTh><MudTh Class="num">VCF</MudTh><MudTh Class="num">GSV</MudTh><MudTh Class="num">질량</MudTh><MudTh>측정</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd>@context.MeasuredAt.ToOffset(TimeSpan.FromHours(9)).ToString("MM-dd HH:mm")</MudTd><MudTd>@context.BusinessDate.ToString("MM-dd")</MudTd>
+                <MudTd>@context.TankCode</MudTd><MudTd>@context.Source</MudTd><MudTd>@context.Purpose</MudTd>
+                <MudTd Class="num">@N0(context.LevelMm)</MudTd><MudTd Class="num">@context.TemperatureC.ToString("0.0")</MudTd>
+                <MudTd Class="num">@N0(context.GovL)</MudTd><MudTd Class="num">@context.Vcf.ToString("0.00000")</MudTd><MudTd Class="num">@N0(context.GsvL15)</MudTd>
+                <MudTd Class="num">@N0(context.MassAirKg)</MudTd><MudTd>@context.MeasuredBy</MudTd>
+            </RowTemplate>
+        </MudTable>
+    </MudTabPanel>
+
+    <MudTabPanel Text="검정표">
+        <MudTable Items="_tables" Dense="true" Elevation="0">
+            <HeaderContent><MudTh>탱크</MudTh><MudTh>버전</MudTh><MudTh>적용</MudTh><MudTh>사용</MudTh><MudTh Class="num">행 수</MudTh><MudTh Class="num">최대 액위</MudTh><MudTh Class="num">최대 체적</MudTh><MudTh>출처</MudTh></HeaderContent>
+            <RowTemplate>
+                <MudTd>@context.TankCode</MudTd><MudTd>v@context.Version</MudTd><MudTd>@context.EffectiveFrom.ToString("yyyy-MM-dd")</MudTd><MudTd>@(context.IsActive ? "●" : "")</MudTd>
+                <MudTd Class="num">@context.RowCount</MudTd><MudTd Class="num">@N0(context.MaxLevelMm)</MudTd><MudTd Class="num">@N0(context.MaxVolumeL)</MudTd><MudTd>@context.Source</MudTd>
+            </RowTemplate>
+        </MudTable>
+        <AuthorizeView Roles="Admin,Operator" Context="auth">
+            <MudPaper Class="pa-3 mt-3" Outlined="true">
+                <MudText Typo="Typo.subtitle2">검정표 CSV 업로드 (행마다 "액위mm,체적L", 둘 다 증가해야 함)</MudText>
+                <MudStack Row="true" AlignItems="AlignItems.End">
+                    <MudSelect T="string" Label="탱크" @bind-Value="_csvTank" Style="min-width:140px">
+                        @foreach (var t in _tanks)
+                        {
+                            <MudSelectItem Value="@t.Code">@t.Code</MudSelectItem>
+                        }
+                    </MudSelect>
+                    <MudTextField Label="출처(검정 기관·일자)" @bind-Value="_csvSource" Style="min-width:240px" />
+                    <MudButton Variant="Variant.Outlined" Disabled="Busy" OnClick="UploadAsync">새 버전 등록</MudButton>
+                </MudStack>
+                <MudTextField Lines="6" Label="CSV" @bind-Value="_csv" Variant="Variant.Outlined" Class="mt-2" />
+            </MudPaper>
+        </AuthorizeView>
+    </MudTabPanel>
+</MudTabs>
+
+@code {
+    private IReadOnlyList<AtgStatusDto> _atg = [];
+    private IReadOnlyList<TankDto> _tanks = [];
+    private IReadOnlyList<GaugingDto> _history = [];
+    private IReadOnlyList<StrappingDto> _tables = [];
+    private string? _tank;
+    private int _level = 10_000;
+    private int _water;
+    private decimal _temp = 20m;
+    private decimal? _density;
+    private GaugePurpose _purpose = GaugePurpose.Routine;
+    private DateTime? _date;
+    private GaugingDto? _last;
+    private string? _csvTank;
+    private string? _csvSource;
+    private string? _csv;
+    private System.Threading.Timer? _timer;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _date = Clock.BusinessDate.ToDateTime(TimeOnly.MinValue);
+        _tanks = (await Master.GetTanksAsync()).Where(t => t.ProductCode is not null).ToList();
+        await LoadAsync();
+        _timer = new System.Threading.Timer(_ => _ = InvokeAsync(async () =>
+        {
+            try
+            {
+                _atg = await Gauging.GetAtgStatusAsync();
+                StateHasChanged();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        }), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
+    }
+
+    private async Task LoadAsync()
+    {
+        _atg = await Gauging.GetAtgStatusAsync();
+        _history = await Gauging.ListAsync(Clock.BusinessDate.AddDays(-7), Clock.BusinessDate);
+        _tables = await Gauging.GetStrappingTablesAsync();
+    }
+
+    private async Task CaptureAsync(string tankCode)
+    {
+        if (await RunAsync(async () => _last = await Gauging.CaptureFromAtgAsync(tankCode, GaugePurpose.Routine, null), $"{tankCode} 계측을 확정했습니다."))
+        {
+            await LoadAsync();
+        }
+    }
+
+    private async Task ManualAsync()
+    {
+        if (_tank is null)
+        {
+            return;
+        }
+
+        var date = _date is null ? (DateOnly?)null : DateOnly.FromDateTime(_date.Value);
+        if (await RunAsync(async () => _last = await Gauging.RecordManualAsync(new ManualGaugeCommand(_tank, _level, _water, _temp, _density, _purpose, date, null)), "계측을 저장했습니다."))
+        {
+            await LoadAsync();
+        }
+    }
+
+    private async Task UploadAsync()
+    {
+        if (_csvTank is null || string.IsNullOrWhiteSpace(_csv))
+        {
+            return;
+        }
+
+        if (await RunAsync(async () => Snackbar.Add($"v{await Gauging.UploadStrappingCsvAsync(_csvTank, _csv, _csvSource)} 등록", Severity.Success)))
+        {
+            await LoadAsync();
+        }
+    }
+
+    public void Dispose() => _timer?.Dispose();
+}

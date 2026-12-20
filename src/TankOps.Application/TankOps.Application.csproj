@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>TankOps.Application</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- DbSet/IQueryable 추상화만 사용한다. SQL Server 세부는 Infrastructure 에 둔다. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../TankOps.Domain/TankOps.Domain.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="TankOps.Application.Tests" />
+  </ItemGroup>
+</Project>

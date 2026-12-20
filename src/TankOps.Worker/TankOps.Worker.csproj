@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+  <PropertyGroup>
+    <RootNamespace>TankOps.Worker</RootNamespace>
+    <UserSecretsId>tankops-worker-dev</UserSecretsId>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Quartz.Extensions.Hosting" />
+    <PackageReference Include="FluentModbus" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../TankOps.Infrastructure/TankOps.Infrastructure.csproj" />
+    <ProjectReference Include="../TankOps.ServiceDefaults/TankOps.ServiceDefaults.csproj" />
+  </ItemGroup>
+</Project>

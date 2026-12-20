@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>TankOps.Domain</RootNamespace>
+  </PropertyGroup>
+  <!-- Domain 은 어떤 패키지·프로젝트도 참조하지 않는다 (ADR-0001, Architecture.Tests 로 검사). -->
+</Project>

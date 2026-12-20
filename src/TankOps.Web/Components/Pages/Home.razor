@@ -1,0 +1,84 @@
+@page "/"
+@attribute [Authorize]
+@inherits AppComponentBase
+@using TankOps.Application.Inventory
+@using TankOps.Application.MasterData
+@using TankOps.Application.Orders
+@using TankOps.Application.Closing
+@using TankOps.Domain.Orders
+@inject MasterDataService MasterData
+@inject InventoryService Inventory
+@inject OrderService Orders
+@inject ClosingService Closing
+@inject TankOps.Application.Abstractions.ICurrentUser CurrentUser
+
+<PageTitle>현황 · TankOps</PageTitle>
+<MudText Typo="Typo.h5" Class="mb-4">터미널 현황</MudText>
+
+<MudGrid>
+    <MudItem xs="12" sm="6" md="3">
+        <MudPaper Class="pa-4"><MudText Typo="Typo.caption">총 보관량 (L@15°C)</MudText><MudText Typo="Typo.h5">@N0(_totalStock)</MudText></MudPaper>
+    </MudItem>
+    <MudItem xs="12" sm="6" md="3">
+        <MudPaper Class="pa-4"><MudText Typo="Typo.caption">승인 대기 오더</MudText><MudText Typo="Typo.h5">@_submitted</MudText></MudPaper>
+    </MudItem>
+    <MudItem xs="12" sm="6" md="3">
+        <MudPaper Class="pa-4"><MudText Typo="Typo.caption">진행 중 오더(승인·작업)</MudText><MudText Typo="Typo.h5">@_active</MudText></MudPaper>
+    </MudItem>
+    <MudItem xs="12" sm="6" md="3">
+        <MudPaper Class="pa-4"><MudText Typo="Typo.caption">마지막 마감일</MudText><MudText Typo="Typo.h5">@(_lastClosed?.ToString("yyyy-MM-dd") ?? "없음")</MudText></MudPaper>
+    </MudItem>
+</MudGrid>
+
+@if (_tanks.Count > 0)
+{
+<MudText Typo="Typo.h6" Class="mt-6 mb-2">탱크 점유율 (안전 상한 대비)</MudText>
+<MudPaper Class="pa-4">
+    <MudGrid Spacing="2">
+        @foreach (var t in _tanks)
+        {
+            var limit = t.CapacityL * t.SafeFillPct / 100m;
+            var pct = limit == 0 ? 0 : (double)(t.StockL15 / limit * 100m);
+            <MudItem xs="12" md="6">
+                <div class="d-flex justify-space-between">
+                    <MudText Typo="Typo.body2"><b>@t.Code</b> · @(t.ProductCode ?? "미지정") · @t.OpState</MudText>
+                    <MudText Typo="Typo.body2" Class="num">@N0(t.StockL15) / @N0(limit) L (@pct.ToString("0.0")%)</MudText>
+                </div>
+                <MudProgressLinear Value="@Math.Min(pct, 100)" Color="@(pct >= 95 ? Color.Error : pct >= 80 ? Color.Warning : Color.Primary)" Size="Size.Medium" Rounded="true" />
+            </MudItem>
+        }
+    </MudGrid>
+</MudPaper>
+}
+
+<MudText Typo="Typo.h6" Class="mt-6 mb-2">화주·제품별 재고</MudText>
+<MudTable Items="_stocks" Dense="true" Hover="true" Elevation="1">
+    <HeaderContent>
+        <MudTh>화주</MudTh><MudTh>제품</MudTh><MudTh Class="num">장부</MudTh><MudTh Class="num">예약</MudTh><MudTh Class="num">가용</MudTh>
+    </HeaderContent>
+    <RowTemplate>
+        <MudTd>@context.OwnerCode</MudTd><MudTd>@context.ProductCode</MudTd>
+        <MudTd Class="num">@N0(context.BookL15)</MudTd><MudTd Class="num">@N0(context.ReservedL15)</MudTd><MudTd Class="num"><b>@N0(context.AvailableL15)</b></MudTd>
+    </RowTemplate>
+</MudTable>
+
+@code {
+    private IReadOnlyList<TankDto> _tanks = [];
+    private IReadOnlyList<OwnerStockDto> _stocks = [];
+    private decimal _totalStock;
+    private int _submitted;
+    private int _active;
+    private DateOnly? _lastClosed;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _stocks = await Inventory.GetOwnerStocksAsync();
+        _totalStock = _stocks.Sum(s => s.BookL15);
+        var orders = await Orders.SearchAsync(new OrderFilter());
+        _submitted = orders.Count(o => o.Status == OrderStatus.Submitted);
+        _active = orders.Count(o => o.Status is OrderStatus.Approved or OrderStatus.InProgress);
+        _lastClosed = await Closing.GetLastClosedDateAsync();
+        // 화주 조회자에게는 다른 화주 재고가 섞인 탱크 전체 현황을 보여주지 않는다.
+        _tanks = CurrentUser.OwnerScopeId is null ? await MasterData.GetTanksAsync() : [];
+    }
+}

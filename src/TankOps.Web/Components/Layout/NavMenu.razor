@@ -1,0 +1,36 @@
+<MudNavMenu>
+    <MudNavLink Href="/" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Dashboard">현황</MudNavLink>
+    <MudNavLink Href="/orders" Icon="@Icons.Material.Filled.Assignment">오더</MudNavLink>
+    <AuthorizeView Roles="@($"{Roles.WeighClerk},{Roles.Operator},{Roles.Admin},{Roles.Supervisor}")">
+        <MudNavLink Href="/trucks" Icon="@Icons.Material.Filled.LocalShipping">탱크로리 출하</MudNavLink>
+    </AuthorizeView>
+    <AuthorizeView Roles="@($"{Roles.Operator},{Roles.Admin},{Roles.Supervisor}")">
+        <MudNavLink Href="/vessels" Icon="@Icons.Material.Filled.DirectionsBoat">선박 입출하</MudNavLink>
+    </AuthorizeView>
+    <AuthorizeView Roles="@($"{Roles.WeighClerk},{Roles.Operator},{Roles.Admin},{Roles.Supervisor}")">
+        <MudNavLink Href="/gauging" Icon="@Icons.Material.Filled.Sensors">계측·ATG</MudNavLink>
+    </AuthorizeView>
+    <MudNavLink Href="/inventory" Icon="@Icons.Material.Filled.Inventory2">재고</MudNavLink>
+    <MudNavLink Href="/statement" Icon="@Icons.Material.Filled.TableChart">수불부·이송·조정</MudNavLink>
+    <MudNavLink Href="/ledger" Icon="@Icons.Material.Filled.ReceiptLong">재고 원장</MudNavLink>
+    <AuthorizeView Roles="@($"{Roles.Supervisor},{Roles.Operator},{Roles.Admin},{Roles.WeighClerk}")">
+        <MudNavLink Href="/approvals" Icon="@Icons.Material.Filled.FactCheck">승인함</MudNavLink>
+    </AuthorizeView>
+    <AuthorizeView Roles="@($"{Roles.Operator},{Roles.Supervisor},{Roles.Admin}")">
+        <MudNavLink Href="/closing" Icon="@Icons.Material.Filled.EventAvailable">일마감</MudNavLink>
+    </AuthorizeView>
+    <AuthorizeView Roles="@($"{Roles.Accountant},{Roles.Admin},{Roles.OwnerViewer}")">
+        <MudNavLink Href="/settlements" Icon="@Icons.Material.Filled.RequestQuote">정산</MudNavLink>
+    </AuthorizeView>
+    <AuthorizeView Roles="@($"{Roles.Admin},{Roles.Operator},{Roles.Accountant},{Roles.Supervisor}")">
+        <MudNavLink Href="/outbox" Icon="@Icons.Material.Filled.SyncAlt">ERP 연계</MudNavLink>
+    </AuthorizeView>
+    <AuthorizeView Roles="@($"{Roles.Operator},{Roles.Admin}")">
+        <MudNavLink Href="/master" Icon="@Icons.Material.Filled.Settings">기준정보</MudNavLink>
+    </AuthorizeView>
+    <AuthorizeView Roles="@($"{Roles.Admin},{Roles.Supervisor}")">
+        <MudNavLink Href="/audit" Icon="@Icons.Material.Filled.Policy">감사 로그</MudNavLink>
+    </AuthorizeView>
+    <MudDivider Class="my-2" />
+    <MudNavLink Href="/scalar" Target="_blank" Icon="@Icons.Material.Filled.Api">API 문서</MudNavLink>
+</MudNavMenu>

@@ -1,0 +1,59 @@
+@page "/outbox"
+@attribute [Authorize(Roles = "Admin,Operator,Accountant,Supervisor")]
+@inherits AppComponentBase
+@using TankOps.Application.Integration
+@using TankOps.Domain.Integration
+@inject OutboxService Outbox
+
+<PageTitle>ERP 연계 · TankOps</PageTitle>
+<MudText Typo="Typo.h5" Class="mb-1">ERP 연계 모니터</MudText>
+<MudText Typo="Typo.caption" Class="mb-3 d-block">업무 트랜잭션과 같은 커밋으로 쌓인 메시지를 Worker 가 송신합니다(Transactional Outbox). 일시 오류는 5s·15s·45s·2m·5m·15m 후 재시도, 6회 실패 또는 4xx 는 DeadLetter → 관리자 재송신(같은 메시지 ID = Idempotency-Key).</MudText>
+
+<MudStack Row="true" Class="mb-2" AlignItems="AlignItems.End">
+    <MudSelect T="OutboxStatus?" Label="상태" @bind-Value="_status" Style="max-width:180px">
+        <MudSelectItem T="OutboxStatus?" Value="@((OutboxStatus?)null)">전체</MudSelectItem>
+        @foreach (var s in Enum.GetValues<OutboxStatus>())
+        {
+            <MudSelectItem T="OutboxStatus?" Value="@s">@s</MudSelectItem>
+        }
+    </MudSelect>
+    <MudButton Variant="Variant.Outlined" OnClick="LoadAsync" StartIcon="@Icons.Material.Filled.Refresh">조회</MudButton>
+</MudStack>
+
+<MudTable Items="_items" Dense="true" Hover="true" Elevation="1">
+    <HeaderContent><MudTh>생성</MudTh><MudTh>유형</MudTh><MudTh>업무 키</MudTh><MudTh>상태</MudTh><MudTh Class="num">시도</MudTh><MudTh>다음 시도/송신</MudTh><MudTh>오류</MudTh><MudTh></MudTh></HeaderContent>
+    <RowTemplate>
+        <MudTd>@context.CreatedAt.ToOffset(TimeSpan.FromHours(9)).ToString("MM-dd HH:mm:ss")</MudTd>
+        <MudTd>@context.MessageType</MudTd><MudTd>@context.BusinessKey</MudTd>
+        <MudTd><MudChip T="string" Size="Size.Small" Color="@(context.Status switch { OutboxStatus.Sent => Color.Success, OutboxStatus.DeadLetter => Color.Error, OutboxStatus.Retrying => Color.Warning, _ => Color.Default })">@context.Status</MudChip></MudTd>
+        <MudTd Class="num">@context.Attempts</MudTd>
+        <MudTd>@((context.SentAt ?? context.NextAttemptAt).ToOffset(TimeSpan.FromHours(9)).ToString("MM-dd HH:mm:ss"))</MudTd>
+        <MudTd Style="white-space:normal;max-width:380px"><small>@context.LastError</small></MudTd>
+        <MudTd>
+            @if (context.Status == OutboxStatus.DeadLetter)
+            {
+                <AuthorizeView Roles="Admin" Context="auth">
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Disabled="Busy" OnClick="@(() => ResendAsync(context.Id))">재송신</MudButton>
+                </AuthorizeView>
+            }
+        </MudTd>
+    </RowTemplate>
+    <NoRecordsContent><MudText>메시지가 없습니다.</MudText></NoRecordsContent>
+</MudTable>
+
+@code {
+    private OutboxStatus? _status;
+    private IReadOnlyList<OutboxDto> _items = [];
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync() => _items = await Outbox.ListAsync(_status);
+
+    private async Task ResendAsync(Guid id)
+    {
+        if (await RunAsync(() => Outbox.ResendAsync(id), "재송신 대기열로 되돌렸습니다."))
+        {
+            await LoadAsync();
+        }
+    }
+}
