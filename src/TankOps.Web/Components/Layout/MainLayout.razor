@@ -13,9 +13,10 @@
         <MudSpacer />
         <AuthorizeView>
             <Authorized>
-                <MudChip T="string" Size="Size.Small" Color="Color.Secondary" Variant="Variant.Text">
-                    @(context.User.FindFirst(TankOps.Web.Security.AppClaims.DisplayName)?.Value ?? context.User.Identity?.Name)
-                </MudChip>
+                <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center" Class="mr-3">
+                    <MudIcon Icon="@Icons.Material.Filled.AccountCircle" Size="Size.Small" />
+                    <MudText Typo="Typo.body2">@(context.User.FindFirst(TankOps.Web.Security.AppClaims.DisplayName)?.Value ?? context.User.Identity?.Name)</MudText>
+                </MudStack>
                 <form method="post" action="/account/logout">
                     <AntiforgeryToken />
                     <MudButton ButtonType="ButtonType.Submit" Color="Color.Inherit" StartIcon="@Icons.Material.Filled.Logout" Size="Size.Small">로그아웃</MudButton>
